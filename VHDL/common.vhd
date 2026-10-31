@@ -3,6 +3,7 @@ use IEEE.STD_LOGIC_1164.ALL;
 
 package common is
 
+------------------------
 -- AEA definitions
 
 -- Allowed Keysizes are 128, 192 or 256 up to AES_MAX_KEYSIZE
