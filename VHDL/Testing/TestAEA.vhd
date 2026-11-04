@@ -46,10 +46,9 @@ use work.test_pkg.ALL;
 
 entity TestAEA is
     Generic (
---        g_TEST_CASES: case_t := ENCRYPT_y or DECRYPT_y_1 or KEYEXP_x or DEC_KEYEXP_x;
---        g_TEST_CASES: case_t := ENCRYPT_Y or DEC_KEYEXP_Y;
-        g_TEST_CASES: case_t := ALL_CASES;
-        g_KEYSIZE : mode_t := KEYSIZE_256
+--        g_TEST_CASES: case_t := ENCRYPT_y or DECRYPT_y_1 or KEYEXP_x or DEC_KEYEXP_x
+--        g_TEST_CASES: case_t := ENCRYPT_Y or DEC_KEYEXP_Y
+        g_TEST_CASES: case_t := ALL_CASES
     );
 end entity;
 
@@ -85,13 +84,15 @@ signal EnI, EnO : std_logic := '0';
 signal encrypt : std_logic := '1';
 signal keyExpand : std_logic := '0';
 
+signal keysize : mode_t := KEYSIZE_128;
+
 begin
 
 
 aeaEnc : entity work.AEA port map (dIn => dIn, dOut => dOut, key => testKey, 
         encrypt => encrypt, 
         keyExpand => keyExpand, 
-        keysize => g_KEYSIZE,
+        keysize => keysize,
         EnI => EnI, EnO => EnO, 
         Clock => Clock, Resetn => Resetn);
 
@@ -112,10 +113,13 @@ process
     variable ciphertext_x, ciphertext_y : block_t := (others => '0');
 
 begin
-    Resetn <= '0';
+    if now < 50 ns then 
+        Resetn <= '0';
+        wait for 30 ns; wait until rising_edge(Clock);
+        Resetn <= '1';
+    end if;
+
     EnI <= '0'; 
-    wait for 30 ns; wait until rising_edge(Clock);
-    Resetn <= '1';
 
     if isTestCaseEnabled(ENCRYPT_x)
     then 
@@ -185,7 +189,7 @@ begin
     if isTestCaseEnabled(DEC_KEYEXP_y)  -- Decrypt with key expansion 
     then
         wait for 30 ns; 
-        report "Resetting round keys...";
+        report "Resetting...";
         Resetn <= '0'; -- Reset round keys
         wait until rising_edge(Clock);
         Resetn <= '1'; 
@@ -197,7 +201,12 @@ begin
         startAndWaitForCompletion;
     end if;
 
-    wait;
+    -- wait;
+    -- repeat with different key size
+    keysize <= std_logic_vector((unsigned(keysize) + 1) rem 3);
+    wait for 0 ns;
+    report "----------------------";
+    report "New KEYSIZE: " & to_string(keysize); 
 end process;
 
 
