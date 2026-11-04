@@ -2,6 +2,20 @@
 
 #include <stdint.h>
 
+// prints string as hex
+void __attribute__((weak))phex_len(uint8_t* str, unsigned len)
+{
+    for (unsigned i = 0; i < len; ++i)
+        printf("%.2x ", str[i]);
+    printf("\n");
+}
+
+void __attribute__((weak)) phex(uint8_t* str)
+{
+    phex_len(str, 16);
+}
+
+
 
 /*
 * Example Keys;

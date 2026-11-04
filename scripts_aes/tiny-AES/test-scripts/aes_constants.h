@@ -18,19 +18,6 @@
 #define Nb (AES_BLOCKLEN / 4)  // Number of columns in block Nb; always four rows  
 
 
-
-// prints string as hex
-void __attribute__((weak)) phex(uint8_t* str) {
-    unsigned char i;
-    for (i = 0; i < AES_BLOCKLEN; ++i)
-        printf("%.2x ", str[i]);
-    printf("\n");
-}
-
-
-
-
-
 // The round constant word array, Rcon[i], contains the values given by 
 // x to the power (i-1) being powers of x (x is denoted as {02}) in the field GF(2^8)
 const uint8_t Rcon[11] = {

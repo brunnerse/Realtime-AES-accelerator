@@ -2,10 +2,10 @@
 #include <string.h>
 #include <stdint.h>
 
-//#include "aes_constants.h"
 #include "test_data.h"
 
 // Hack: Including aes.c so we can call the static functions inside 
+//#include "aes_constants.h" // already included via aes.c
 #include "aes.c"
 
 
@@ -15,15 +15,6 @@ static void CipherVerbose(state_t* state, const uint8_t* RoundKey);
 static void InvCipherVerbose(state_t* state, const uint8_t* RoundKey);
 
 
-// prints string as hex
-void __attribute__((weak)) phex(uint8_t* str) {
-    unsigned char i;
-    for (i = 0; i < Nb * 4; ++i)
-        printf("%.2x ", str[i]);
-    printf("\n");
-}
-
-
 
 
 int main(int argc, char **argv) 
@@ -31,6 +22,7 @@ int main(int argc, char **argv)
     uint8_t *key = key1; 
     uint8_t *in = plaintext1; 
     
+    printf("Running AES%u\n\n", Nk * 32);
     printf("Key:\n\t");
     phex(key);
 

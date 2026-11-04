@@ -11,15 +11,6 @@ void KeyExpansion(uint8_t *RoundKey, const uint8_t* Key);
 void KeyExpansion_rev(uint8_t *RoundKey, const uint8_t* lastKey);
 
 
-// prints string as hex
-void __attribute__((weak)) phex_key(uint8_t* str) {
-    unsigned char i;
-    for (i = 0; i < Nk * 4; ++i)
-        printf("%.2x ", str[i]);
-    printf("\n");
-}
-
-
 int main(void)
 {
     printf("\nTesting KeyExpansion for AES128\n\n");
@@ -33,7 +24,7 @@ int main(void)
     AES_init_ctx(&ctx, key);
 
     printf("Key:\n");
-    phex_key(key);
+    phex_len(key, Nk * 4);
     printf("\n");
 
     printf("\nRound keys according to tiny-AES:\n");

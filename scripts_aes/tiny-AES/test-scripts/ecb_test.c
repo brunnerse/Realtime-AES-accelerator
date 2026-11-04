@@ -52,11 +52,3 @@ static int test_encrypt_ecb(void)
 }
 
 
-// prints string as hex
-void phex(uint8_t* str)
-{
-    for (unsigned i = 0; i < AES_BLOCKLEN; ++i)
-        printf("%.2x ", str[i]);
-    printf("\n");
-}
-
