@@ -68,11 +68,11 @@ architecture RTL of AES_Mode_GCM is
 
 function incrementIV(IV_val : block_t) return std_logic_vector is
 begin
-    return IV_val(AES_BLOCK_SIZE-1 downto 32) & std_logic_vector(unsigned(IV_val(31 downto 0)) + to_unsigned(1,32));
+    return IV_val(AES_BLOCKSIZE-1 downto 32) & std_logic_vector(unsigned(IV_val(31 downto 0)) + to_unsigned(1,32));
 end function;
 
 
-constant ZERO : std_logic_vector(AES_KEY_SIZE-2 downto 0) := (others => '0');
+constant ZERO : std_logic_vector(AES_BLOCKSIZE-2 downto 0) := (others => '0');
 -- we don't need the x^128 in the polynomial
 constant POLYGF : block_t := x"e1000000000000000000000000000000";
 
@@ -84,14 +84,14 @@ begin
     v := val;
     c := (others => '0');
     -- Polynomial Multiplication; Little-Endian, i.e. x^0 is bit 127, x^127 is bit 0 ! 
-    for i in AES_BLOCK_SIZE-1 downto 0 loop
+    for i in AES_BLOCKSIZE-1 downto 0 loop
         if prod(i) = '1' then
             c := c xor v; -- Shift the value by attaching the right amount of zeros
         end if;
         if v(0) = '0' then
-            v := '0' & v(AES_BLOCK_SIZE-1 downto 1); -- multiply by x (i.e. right shift by 1)
+            v := '0' & v(AES_BLOCKSIZE-1 downto 1); -- multiply by x (i.e. right shift by 1)
         else
-            v := ('0' & v(AES_BLOCK_SIZE-1 downto 1)) xor POLYGF; -- result was larger or equal to x^128:  subtract polynom
+            v := ('0' & v(AES_BLOCKSIZE-1 downto 1)) xor POLYGF; -- result was larger or equal to x^128:  subtract polynom
         end if;
     end loop;
     return c;
@@ -185,7 +185,7 @@ if rising_edge(Clock) then
     if Resetn = '0' then
         EnOMul <= '0';
         calculationInProgress := false;
-        lastIdx <= AES_KEY_SIZE;
+        lastIdx <= AES_BLOCKSIZE;
     else
         EnOMul <= '0';
         -- Set up a new mulGF operation
@@ -205,9 +205,9 @@ if rising_edge(Clock) then
                 -- shift the first factor one bit to the right (corresponds to multiplying the polynomial by x)
                 -- if the result would be divisible by x^128, subtract the GF polynomial
                 if v(0) = '0' then
-                    v := '0' & v(AES_KEY_SIZE-1 downto 1); -- multiply the by x (i.e. right shift by 1)
+                    v := '0' & v(AES_BLOCKSIZE-1 downto 1); -- multiply the by x (i.e. right shift by 1)
                 else
-                    v := ('0' & v(AES_KEY_SIZE-1 downto 1)) xor POLYGF; -- result was larger or equal to x^128:  subtract polynom after multiplication
+                    v := ('0' & v(AES_BLOCKSIZE-1 downto 1)) xor POLYGF; -- result was larger or equal to x^128:  subtract polynom after multiplication
                 end if;
             end loop;
             
@@ -216,7 +216,7 @@ if rising_edge(Clock) then
                 calculationInProgress := false;
                 EnOMul <= '1';
                 dOutMul <= c;
-                lastIdx <= AES_KEY_SIZE;
+                lastIdx <= AES_BLOCKSIZE;
             else
                 lastIdx <= lastIdx - MULTIPLICATIONS_PER_CYCLE; 
             end if;

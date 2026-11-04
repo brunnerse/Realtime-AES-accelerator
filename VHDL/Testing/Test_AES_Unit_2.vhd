@@ -248,8 +248,8 @@ end procedure;
 procedure configureChannel(ch: channel_range) is
     variable longval : key_t;
 begin
-    setDataParameters(ch, plainAddr + ((ch+1)*ch/2)*(BLOCK_SIZE/8), 
-        cipherAddr + ((ch+1)*ch/2)*(BLOCK_SIZE/8), (ch+1)*(BLOCK_SIZE/8));
+    setDataParameters(ch, plainAddr + ((ch+1)*ch/2)*(AES_BLOCKSIZE/8), 
+        cipherAddr + ((ch+1)*ch/2)*(AES_BLOCKSIZE/8), (ch+1)*(AES_BLOCKSIZE/8));
     -- set key
     longval := key;
     longval(127 downto 120) := std_logic_vector(to_unsigned(ch, 8));
@@ -322,7 +322,7 @@ activateChannel(3);
 -- wait until channels are finished, then assert the data
 for ch in 0 to 3 loop
     waitUntilCCF(ch);
-    assertMem(ch, cipherAddr + (ch*(ch+1)/2)*(BLOCK_SIZE/8), (ch+1)*(BLOCK_SIZE/8));
+    assertMem(ch, cipherAddr + (ch*(ch+1)/2)*(AES_BLOCKSIZE/8), (ch+1)*(AES_BLOCKSIZE/8));
 end loop;
 
 report "[Checked] Completed all checks.";

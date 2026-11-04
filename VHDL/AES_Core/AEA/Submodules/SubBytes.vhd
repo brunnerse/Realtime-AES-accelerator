@@ -27,7 +27,7 @@ begin
 GEN_BRAM:
 if USE_BLOCK_RAM generate
 GEN_SBOX : 
-for i in 0 to AES_BLOCK_SIZE/8-1 generate
+for i in 0 to AES_BLOCKSIZE/8-1 generate
     -- encryption sbox
     sbox_i : entity work.sbox_bram port map (
         clka => Clock,

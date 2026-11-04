@@ -60,7 +60,7 @@ architecture RTL of AES_Mode_ECBCBCCTR is
 
 function incrementIV(IV_val : block_t) return std_logic_vector is
 begin
-    return IV_val(AES_BLOCK_SIZE-1 downto 32) & std_logic_vector(unsigned(IV_val(31 downto 0)) + to_unsigned(1,32));
+    return IV_val(AES_BLOCKSIZE-1 downto 32) & std_logic_vector(unsigned(IV_val(31 downto 0)) + to_unsigned(1,32));
 end function;
 
 
