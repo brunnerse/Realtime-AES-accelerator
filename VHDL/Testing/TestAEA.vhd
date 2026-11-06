@@ -150,7 +150,7 @@ begin
     if isTestCaseEnabled(DECRYPT_y_2)  -- Decrypt with same key
     then 
         dIn <= (others => '0');
---        wait for 50 ns; -- TODO after it works with delay, try without
+        wait for 50 ns; -- TODO after it works with delay, try without
         encrypt <= '0'; keyExpand <= '0';
         dIn <= ciphertext_y;
         startAndWaitForCompletion;

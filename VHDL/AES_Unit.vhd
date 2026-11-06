@@ -161,7 +161,7 @@ signal key : key_t;
 signal IV, DIN, DOUT, H, Susp : block_t;
 signal EnICore, EnOCore : std_logic;
 
-signal mode, GCMPhase, chaining_mode : mode_t;
+signal mode, GCMPhase, chaining_mode, keysize : mode_t;
 
 
 begin
@@ -330,6 +330,7 @@ i_ControlLogic : entity work.ControlLogic
         DOUT => DOUT,
         EnOCore => EnOCore,
         EnICore => EnICore,
+		keysize => keysize,
         mode => mode,
         chaining_mode => chaining_mode,
         GCMPhase => GCMPhase,
@@ -355,6 +356,7 @@ i_Core : entity work.AES_Core
         DOUT => DOUT,
         EnI => EnICore,
         EnO => EnOCore,
+		keysize => keysize,
         mode => mode,
         chaining_mode => chaining_mode,
         GCMPhase => GCMPhase,

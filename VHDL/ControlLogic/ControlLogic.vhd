@@ -72,6 +72,7 @@ entity ControlLogic is
 -- Control to AES core
     EnICore : out std_logic;
     EnOCore : in std_logic;
+    keysize : out mode_t;
     mode : out mode_t; 
     chaining_mode : out mode_t; 
     GCMPhase : out mode_t; 
@@ -311,9 +312,14 @@ end procedure;
                     else
                         modeSignal <= configReg(CR_RANGE_MODE);
                     end if;
+
                     chainingModeSignal <= configReg(CR_RANGE_CHMODE);
                     GCMPhaseSignal <= configReg(CR_RANGE_GCMPHASE);
                     CCFIE <= configReg(CR_POS_CCFIE);
+
+                    if not AES_KEYSIZE_FIXED then
+                        keysize <= configREG(CR_RANGE_KEYSIZE_SEL);
+                    end if;
                     
                     -- Read addresses and datasize from memory register depending on Endianness
                     if not LITTLE_ENDIAN then 
