@@ -13,7 +13,7 @@ void KeyExpansion_rev(uint8_t *RoundKey, const uint8_t* lastKey);
 
 int main(void)
 {
-    printf("\nTesting KeyExpansion for AES128\n\n");
+    printf("\nTesting KeyExpansion for AES%d\n\n", Nk * 32);
 
     // 128-bit 16-byte key
     uint8_t *key = key1; 

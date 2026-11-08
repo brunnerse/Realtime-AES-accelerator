@@ -3,6 +3,7 @@ cmake_minimum_required(VERSION 3.12)
 project(tiny-aes-wrapper C)
 
 add_compile_options(-g)
+add_compile_options(-fno-toplevel-reorder)
 
 add_subdirectory(tiny-AES-c)
 

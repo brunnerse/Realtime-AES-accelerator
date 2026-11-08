@@ -19,8 +19,8 @@ static void InvCipherVerbose(state_t* state, const uint8_t* RoundKey);
 
 int main(int argc, char **argv) 
 {
-    uint8_t *key = key1; 
-    uint8_t *in = plaintext1; 
+    const uint8_t *key = key1; 
+    uint8_t in[AES_BLOCKLEN]; memcpy(in, plaintext1, AES_BLOCKLEN); 
     
     printf("Running AES%u\n\n", Nk * 32);
     printf("Key:\n\t");
