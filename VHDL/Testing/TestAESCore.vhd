@@ -38,8 +38,9 @@ architecture Behavioral of TestAESCore is
 
 
 -- Test mode and chaining_mode for the AES Core
-signal mode : mode_t := MODE_KEYEXPANSION_AND_DECRYPTION;
-signal chaining_mode : mode_t := CHAINING_MODE_ECB;
+signal mode : mode_t := MODE_ENCRYPTION;
+--signal mode : mode_t := MODE_KEYEXPANSION_AND_DECRYPTION;
+signal chaining_mode : mode_t := CHAINING_MODE_CTR;
 
 
 constant key : key_t := x"000102030405060708090a0b0c0d0e0f";

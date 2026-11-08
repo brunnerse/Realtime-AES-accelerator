@@ -32,8 +32,12 @@ entity AES_Mode_GCM is
     generic (
         ADDR_IV : integer;
         ADDR_SUSP : integer;
-        ADDR_H  : integer
-        );
+        ADDR_H  : integer;
+
+        -- Control how many cycles a Galois Field multiplication requires 
+        -- Must be less cycles then the AEA, otherwise the logic breaks 
+        CYCLES_PER_MULTIPLICATION : natural range 1 to 16 := 2
+    );
     Port (
            IV : in block_t;
            -- specific signals for GCM mode
@@ -57,7 +61,7 @@ entity AES_Mode_GCM is
            WrData : out block_t;
            Clock : in std_logic;
            Resetn : in std_logic
-           );
+    );
 end entity;
 
 
@@ -76,7 +80,6 @@ constant ZERO : std_logic_vector(AES_BLOCKSIZE-2 downto 0) := (others => '0');
 -- we don't need the x^128 in the polynomial
 constant POLYGF : block_t := x"e1000000000000000000000000000000";
 
-constant MULTIPLICATIONS_PER_CYCLE : integer := 128/2; -- Do 64 calculations per clock cycle
 
 function mulGF(val : block_t; prod : block_t) return std_logic_vector is
     variable c, v : block_t;
@@ -105,6 +108,7 @@ signal prevEnI : std_logic;
 signal lastIdx : integer; -- used for the multiplication process
 
 begin
+
 -- Use an AddRoundKey unit as XOR;  First XOR unit is for CTR mode, second is for GF2mul
 xorUnit1 : entity work.AddRoundKey
             port map(dIn => dIn1XOR1, dOut => dOutXOR1, roundKey => dIn2XOR1,
@@ -113,41 +117,91 @@ xorUnit2 : entity work.AddRoundKey
             port map(dIn => dIn1XOR2, dOut => dOutXOR2, roundKey => dIn2XOR2,
                      EnI => EnIXOR2, EnO => EnOXOR2, Clock => Clock, Resetn => Resetn);
 
--- xorUnit1 is not used in the Init and Header Phases; in Payload and final, it is connected to the output of the AEA unit
--- EnI isn't asserted in the Init Phase and not in the Header Phase either (as EnOAEA stays 0 in that phase because the AEA is never activated)
-EnIXOR1 <= EnOAEA when GCMPHASE /= GCM_PHASE_INIT else -- This only works when Mul is to be faster than AEA, otherwise dIn2Xor1 is wrong in the final phase
-            '0'; -- Do not use xorUnit1 in init phase
-dIn1XOR1 <= dOutAEA;        -- in the diagram, xorUnit1 is the bottom xor in the final phase, in the payload phase it is the first xor
-dIn2XOR1 <= dIn when GCMPhase = GCM_PHASE_PAYLOAD else      
-            dOutMul; -- in GCM_PHASE_FINAL  
+
+prevEnI <= EnI when rising_edge(Clock);        
 
 
+process (all)
+begin
+    -- In most cases, the last thing done is updating Susp (or H) via a Write
+    EnO <= WrEnSignal; 
 
--- xorUnit2 XORs the old Susp with another value.  Used in all phases except Init
-EnIXOR2 <=  EnOXOR1 when GCMPhase = GCM_PHASE_PAYLOAD and encrypt = '1' else -- payload encryption
-            '0' when GCMPhase = GCM_PHASE_INIT else            
-            EnI; -- during Header and Final phase, and during payload decryption
-dIn1XOR2 <= Susp;
-dIn2XOR2 <= dOutXOR1 when GCMPhase = GCM_PHASE_PAYLOAD and encrypt = '1' else -- payload encryption
-            dIn; -- in final phase and header phase and during payload decryption    
+    -- Ignore the first write one cycle after start (e.g. Susp init in Init phase, IV update in Payload phase)
+    if prevEnI = '1' then
+        EnO <= '0';
+    end if;
 
--- MUL always processes the output of XOR2            
+    -- For decryption, the last thing we do is the Xor between the AEA output and DIN
+    -- Same for the final phase
+    if (GCMPhase = GCM_PHASE_PAYLOAD and encrypt = '0') 
+        or (GCMPhase = GCM_PHASE_FINAL) then
+
+        EnO <= EnOXOR1;
+    end if;
+end process;
+
+-- Our output data is always the XOR1 output
+dOut <= dOutXOR1; 
+
+-- Control xorUnit1: Always processes output of AEA as first input, Output is DOUT
+process (all)
+begin
+    EnIXOR1 <= EnOAEA;
+
+    dIn1XOR1 <= dOutAEA; 
+    dIn2XOR1 <= dIn;   
+
+    -- Exception: In final phase, the second input is not DIn but the Mul result
+    if GCMPhase = GCM_PHASE_FINAL then
+        dIn2XOR1 <= dOutMul; 
+    end if;
+end process;
+
+
+-- Control xorUnit2: Output of xorUnit 2 is input to mul, First input is always the old Susp 
+process (all)
+begin
+    EnIXOR2 <= EnI;
+
+    dIn1XOR2 <= Susp; 
+    dIn2XOR2 <= dIn;   
+
+    -- Exception: During payload encryption, the second input is not DIn but the xorUnit1 output 
+    if GCMPhase = GCM_PHASE_PAYLOAD and encrypt = '1' then
+        EnIXOR2 <= EnOXOR1;
+        dIn2XOR2 <= dOutXOR1; 
+    end if;
+
+    if GCMPhase = GCM_PHASE_INIT then 
+        ENIXOR2 <= '-'; -- XOR2 not required during init phase
+    end if;
+end process;
+
+-- Control MUL: Always processes the output of XOR2            
 EnIMul <= EnOXOR2;
 dInMul <= dOutXOR2;
-                  
--- AEA is used in all Phases except Header
-EnIAEA <=   EnI when GCMPhase /= GCM_PHASE_HEADER else
-            '0';            
-dInAEA <=   IV when GCMPhase /= GCM_PHASE_INIT else
-            (others => '0');  -- In Init Phase, the input is a 0-vector                
+
+-- Control AEA: Runs in all phases (except Header phase) with IV as its input
+process (all)
+begin
+
+    ENIAEA <= EnI;
+    dInAEA <= IV;
 
 
-dOut <= dOutXOR1;
-EnO <=  EnOXOR1 when GCMPhase = GCM_PHASE_FINAL or (GCMPhase = GCM_PHASE_PAYLOAD and encrypt = '0') else -- final phase and payload phase, decryption
-        WrEnSignal when prevEnI = '0' else -- in all other cases, the last thing done is writing (ignore the first write though, only the last one counts)
-        '0';
+    if GCMPhase = GCM_PHASE_INIT then
+        dInAEA <= (others => '0'); -- In Init Phase, the input is a 0-vector                
+    end if;
+
+    -- AEA is not used in Header phase
+    if GCMPhase = GCM_PHASE_HEADER then
+        EnIAEA <= '0';
+    end if;
+end process;
+
+
  
-prevEnI <= EnI when rising_edge(Clock);        
+
 
 WrEn <= WrEnSignal;
                
@@ -156,30 +210,52 @@ process(Clock)
 begin
 if rising_edge(Clock) then
     WrEnSignal <= '0';
-    if EnI = '1' and GCMPhase = GCM_PHASE_INIT then
-        WrAddr <= std_logic_vector(to_unsigned(ADDR_SUSP, WrAddr'LENGTH));
-        WrData <= (others => '0');
-        WrEnSignal <= '1';
-    elsif EnOAEA = '1' and GCMPhase = GCM_PHASE_INIT then
-        WrAddr <= std_logic_vector(to_unsigned(ADDR_H, WrAddr'LENGTH));
-        WrData <= dOutAEA;
-        WrEnSignal <= '1';
-    elsif EnOMul = '1' and (GCMPhase = GCM_PHASE_HEADER or GCMPhase = GCM_PHASE_PAYLOAD) then 
-        WrAddr <= std_logic_vector(to_unsigned(ADDR_SUSP, WrAddr'LENGTH));
-        WrData <= dOutMul;
-        WrEnSignal <= '1';
-    elsif EnI = '1' and GCMPhase = GCM_PHASE_PAYLOAD then
-        WrAddr <= std_logic_vector(to_unsigned(ADDR_IV, WrAddr'LENGTH));
-        WrData <= incrementIV(IV);
-        WrEnSignal <= '1';
-    end if;
+    WrAddr <= (others => '-');
+    WrData <= (others => '-');
+
+    case GCMPhase is 
+        when GCM_PHASE_INIT =>
+            if EnI = '1' then
+                -- Initialize SUSP with 0
+                WrAddr <= std_logic_vector(to_unsigned(ADDR_SUSP, WrAddr'LENGTH));
+                WrData <= (others => '0');
+                WrEnSignal <= '1';
+            else
+                -- Write encryption result to H 
+                WrAddr <= std_logic_vector(to_unsigned(ADDR_H, WrAddr'LENGTH));
+                WrData <= dOutAEA; 
+                WrEnSignal <= EnOAEA;
+            end if;
+        when GCM_PHASE_FINAL =>
+            -- Do nothing
+
+        when others =>  -- Header, Payload phase
+            -- Update Susp once the Multiplication has finished
+            WrAddr <= std_logic_vector(to_unsigned(ADDR_SUSP, WrAddr'LENGTH));
+            WrData <= dOutMul;
+            WrEnSignal <= EnOMul;
+
+            -- First cycle: Update IV when AEA uses it (i.e. in payload phase)
+            if EnIAEA = '1' then
+                WrAddr <= std_logic_vector(to_unsigned(ADDR_IV, WrAddr'LENGTH));
+                WrData <= incrementIV(IV);
+                WrEnSignal <= '1';
+            end if;
+    end case;
 end if;
 end process;
 
+
+
 -- process performing the GF2 multiplication on each rising clock edge when EnIMul is asserted
 process (Clock)
-variable calculationInProgress : boolean;
-variable c, v : block_t;
+
+    -- Constant how many bits are processed per cycle (must process AES_BLOCKSIZE bits in total)
+    -- TODO test different CYCLES_PER_MULTIPLICATION
+    constant BITS_PER_CYCLE : natural := AES_BLOCKSIZE / CYCLES_PER_MULTIPLICATION; -- TODO handle case when not divisible
+
+    variable calculationInProgress : boolean;
+    variable c, v : block_t;
 begin
 if rising_edge(Clock) then
     if Resetn = '0' then
@@ -197,7 +273,8 @@ if rising_edge(Clock) then
         end if;
         if calculationInProgress then
             -- Polynomial Multiplication; Little-Endian, i.e. x^0 is bit 127, x^127 is bit 0 ! 
-            for i in 1 to MULTIPLICATIONS_PER_CYCLE loop
+            for i in 1 to BITS_PER_CYCLE loop 
+
                 -- if the second factor (H) is 1 at the current position, add the (shifted) first factor to the result
                 if H(lastIdx - i) = '1' then
                     c := c xor v; -- add the (shifted) first factor to the result
@@ -211,20 +288,18 @@ if rising_edge(Clock) then
                 end if;
             end loop;
             
-            -- check if finished
-            if lastIdx = MULTIPLICATIONS_PER_CYCLE then
+            -- lastIdx goes down from AES_BLOCKSIZE to 0, decrementing by BITS_PER_CYCLE each cycle
+            lastIdx <= lastIdx - BITS_PER_CYCLE; 
+
+            -- Once we are in the last cycle of the multiplication: Set EnO, reset lastIdx 
+            if lastIdx = BITS_PER_CYCLE then
                 calculationInProgress := false;
                 EnOMul <= '1';
                 dOutMul <= c;
                 lastIdx <= AES_BLOCKSIZE;
-            else
-                lastIdx <= lastIdx - MULTIPLICATIONS_PER_CYCLE; 
             end if;
             
         end if;
-        
-
-        
     end if;
 end if;
 

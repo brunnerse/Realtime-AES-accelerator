@@ -27,7 +27,7 @@ signal WrData : block_t;
 signal WrAddr  : std_logic_vector(ADDR_REGISTER_BITS-1 downto 0);
 
 signal mode, GCMPhase : mode_t := MODE_ENCRYPTION;
-signal chaining_mode : mode_t := CHAINING_MODE_GCM;
+constant chaining_mode : mode_t := CHAINING_MODE_GCM;
 
 begin
 
@@ -97,6 +97,7 @@ EnCoreI <= '0';
 wait until EnCoreO <= '1'; wait for 20 ns;
 -- enter final phase
 GCMPhase <= GCM_PHASE_FINAL;
+wait for 20 ns; -- Wait for IV to change to final IV
 -- gLen(header) & gLen(cipher), length in bits
 testPlaintext <= x"0000000000000100" & x"0000000000000180";
 wait for 10 ns;
@@ -117,12 +118,15 @@ if Resetn = '0' then
 -- update IV
 elsif rising_edge(Clock) then
     if WrEn = '1' then
-        if WrAddr = std_logic_vector(to_unsigned(ADDR_IVR0, ADDR_WIDTH)) then
-            testIV <= WrData;
-        elsif WrAddr = std_logic_vector(to_unsigned(ADDR_SUSPR0, ADDR_WIDTH)) then
-            testSusp <= WrData;
-        elsif WrAddr = std_logic_vector(to_unsigned(ADDR_HR0, ADDR_WIDTH)) then
+        if WrAddr = std_logic_vector(to_unsigned(ADDR_IVR, WrAddr'LENGTH)) then
+            coreIV <= WrData;
+            report "Updating IV to " & to_hstring(WrData);
+        elsif WrAddr = std_logic_vector(to_unsigned(ADDR_SUSPR, WrAddr'LENGTH)) then
+            coreSusp <= WrData;
+            report "Updating Susp to " & to_hstring(WrData);
+        elsif WrAddr = std_logic_vector(to_unsigned(ADDR_HR, WrAddr'LENGTH)) then
             H <= WrData;   
+            report "Updating H to " & to_hstring(WrData);
         end if;
      end if;
      if GCMPhase = GCM_PHASE_FINAL then
