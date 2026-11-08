@@ -40,22 +40,24 @@ architecture Behavioral of TestAESCore is
 -- Test mode and chaining_mode for the AES Core
 signal mode : mode_t := MODE_ENCRYPTION;
 --signal mode : mode_t := MODE_KEYEXPANSION_AND_DECRYPTION;
-signal chaining_mode : mode_t := CHAINING_MODE_CTR;
+signal chaining_mode : mode_t := CHAINING_MODE_CBC;
 
 
 constant key : key_t := x"000102030405060708090a0b0c0d0e0f";
 constant plaintext1 : block_t := x"00102030011121310212223203132333";
-constant plaintext2 : block_t := x"000102030405060708090a0b0c0d0e0f";
-constant plaintext3 : block_t := x"affedeadbeefdadcabbeadbeec0cabad";
+constant plaintext2 : block_t := x"00010203101112132021222330313233";
+-- x"000102030405060708090a0b0c0d0e0f";
+constant plaintext3 : block_t := x"affedeadbeefdadcabbeadbeec0cebad";
 
+constant iv1 : block_t := x"f0e0d0c0b0a090807060504030201000";
 
 
 signal Clock : std_logic := '1';
 signal Resetn : std_logic := '0';
 
-signal testPlaintext, testIV, IV, testCiphertext, Susp, H : block_t;
-signal testKey : key_t;
-signal EnCoreI, EnCoreO : std_logic;
+signal coreDIn, coreIV, IV, coreDOut, Susp, H : block_t;
+signal coreKey : key_t;
+signal EnI, EnO : std_logic;
 
 signal WrEn : std_logic;
 signal WrData : block_t;
@@ -65,37 +67,22 @@ signal WrAddr  : std_logic_vector(ADDR_REGISTER_BITS-1 downto 0);
 begin
 
 
-testKey <= key;
 
 
 -- Set GCM signals H, Susp and GCMPhase to dummy values
 core: entity work.AES_Core
-    generic map(ADDR_IV => ADDR_IVR0, ADDR_SUSP => ADDR_SUSPR0, ADDR_H => ADDR_HR0)
-    port map(Key => testKey, IV => testIV, H => H, Susp => Susp,
+    generic map(ADDR_IV => ADDR_IVR, ADDR_SUSP => ADDR_SUSPR, ADDR_H => ADDR_HR)
+    port map(Key => coreKey, IV => coreIV, H => H, Susp => Susp,
              WrEn => WrEn, WrAddr => WrAddr, WrData => WrData,
-             dIn => testPlaintext, dOut => testCiphertext,
-             EnI => EnCoreI, EnO => EnCoreO,
+             dIn => coreDIn, dOut => coreDOut,
+             EnI => EnI, EnO => EnO,
              mode => mode, chaining_mode => chaining_mode, GCMPhase => "00",
              Clock => Clock, Resetn => Resetn);
 
 
 -- processes for Clock and reset signal
 Clock <= not Clock after 5 ns;
-process begin
-wait for 10  ns;
-Resetn <= '1'; wait;
-end process;
 
-
-process begin
-    wait until rising_edge(Clock);
-    if EnCoreI = '1' then
-        report "Started AES with input " & to_hstring(testPlaintext);
-    end if;
-    if EnCoreO = '1' then
-        report "AES finished with output " & to_hstring(testCiphertext);
-    end if;
-end process;
 
 -- Enable encryption three times
 process 
@@ -125,8 +112,6 @@ begin
     
     startAndWaitForCompletion;
 
-    wait for 20 ns; -- Wait for IV to update; TODO can I avoid this?
-
     coreIV <= IV; 
     coreDIn <= plaintext2;
     startAndWaitForCompletion;
@@ -145,15 +130,15 @@ process (all)
 begin
 -- initialize IV
 if Resetn = '0' then
+    IV <= iv1; 
     if chaining_mode = CHAINING_MODE_CTR then
-        IV <= x"00e0d0c0b0a090807060504000000000";
-    else
-        IV <= x"00e0d0c0b0a090807060504030201000";
+        IV(31 downto 0) <= x"0000_0000";
     end if;
 -- update IV
 elsif rising_edge(Clock) then
-    if WrEn = '1' and WrAddr = std_logic_vector(to_unsigned(ADDR_IVR0, ADDR_WIDTH)) then
+    if WrEn = '1' and WrAddr = std_logic_vector(to_unsigned(ADDR_IVR, WrAddr'LENGTH)) then
         IV <= WrData;
+        report "Updating IV to " & to_hstring(WrData);
      end if;
 end if;
 end process;
