@@ -1,32 +1,11 @@
-----------------------------------------------------------------------------------
--- Company: 
--- Engineer: 
--- 
--- Create Date: 28.07.2022 01:09:13
--- Design Name: 
--- Module Name: AES_Core - Behavioral
--- Project Name: 
--- Target Devices: 
--- Tool Versions: 
--- Description: 
--- 
--- Dependencies: 
--- 
--- Revision:
--- Revision 0.01 - File Created
--- Additional Comments:
--- 
-----------------------------------------------------------------------------------
-
 
 library IEEE;
 use IEEE.std_logic_1164.ALL;
+use IEEE.NUMERIC_STD.ALL;
+
 use work.common.ALL;
 use work.addresses.ALL;
 
--- Uncomment the following library declaration if using
--- arithmetic functions with Signed or Unsigned values
-use IEEE.NUMERIC_STD.ALL;
 
 
 entity AES_Core is
@@ -68,12 +47,14 @@ ATTRIBUTE X_INTERFACE_INFO of WrAddr: SIGNAL is
 
 -- signal definitions
 signal dInAEA, dOutAEA : block_t;
-signal encryptGCM, encryptAEA, EnIAEA, EnOAEA, keyExpandAEA : std_logic;
+signal encrypt_GCM, encrypt_CBC, noSusp_GCM, encryptAEA, EnIAEA, EnOAEA, keyExpandAEA : std_logic;
+
+signal phase_GCM : mode_t; 
 
 -- signal to mode components
-signal EnIMNT, EnIGCM, EnOMNT, EnOGCM, EnIAEAMNT, EnIAEAGCM, EnOAEAMNT, EnOAEAGCM, WrEnMNT, WrEnGCM : std_logic;
-signal dOutMNT, dOutGCM, dInAEAMNT, dInAEAGCM, WrDataMNT, WrDataGCM : block_t;
-signal WrAddrMNT, WrAddrGCM : std_logic_vector(ADDR_REGISTER_BITS-1 downto 0);
+signal EnI_CBC, EnI_GCM, EnO_CBC, EnO_GCM, EnIAEA_CBC, EnIAEA_GCM, EnOAEA_CBC, EnOAEA_GCM, WrEn_CBC, WrEn_GCM : std_logic;
+signal dOut_CBC, dOut_GCM, dInAEA_CBC, dInAEA_GCM, WrData_CBC, WrData_GCM : block_t;
+signal WrAddr_CBC, WrAddr_GCM : std_logic_vector(ADDR_REGISTER_BITS-1 downto 0);
 
 begin
 
@@ -83,62 +64,135 @@ algorithm : entity work.AEA
                      EnI => EnIAEA, EnO => EnOAEA,
                      Clock => Clock, Resetn => Resetn);
 
-modeNonTag : entity work.AES_Mode_ECBCBCCTR
+modeCBC : entity work.AES_Mode_CBC
             generic map(ADDR_IV => ADDR_IV)
-            port map(IV => IV, dIn => dIn, dOut => dOutMNT, EnI => EnIMNT, EnO => EnOMNT,
-                     EnIAEA => EnIAEAMNT, EnOAEA => EnOAEAMNT, dInAEA => dInAEAMNT, dOutAEA => dOutAEA,
-                     WrEn => WrEnMNT, WrAddr => WrAddrMNT, WrData => WrDataMNT,
-                     mode => mode, chaining_mode => chaining_mode,
+            port map(IV => IV, dIn => dIn, dOut => dOut_CBC, EnI => EnI_CBC, EnO => EnO_CBC,
+                     EnIAEA => EnIAEA_CBC, EnOAEA => EnOAEA_CBC, dInAEA => dInAEA_CBC, dOutAEA => dOutAEA,
+                     WrEn => WrEn_CBC, WrAddr => WrAddr_CBC, WrData => WrData_CBC,
+                     encrypt => encrypt_CBC, 
                      Clock => Clock, Resetn => Resetn);
 modeGCM  : entity work.AES_Mode_GCM
             generic map (ADDR_IV => ADDR_IV,
                         ADDR_SUSP => ADDR_SUSP, 
                         ADDR_H => ADDR_H)
             port map(IV => IV, H => H, Susp => Susp,
-                     dIn => dIn, dOut => dOutGCM, EnI => EnIGCM, EnO => EnOGCM, 
-                     encrypt => encryptGCM, GCMPhase => GCMPhase, 
-                     EnIAEA => EnIAEAGCM, EnOAEA => EnOAEAGCM, dInAEA => dInAEAGCM, dOutAEA => dOutAEA, 
-                     WrEn => WrEnGCM, WrAddr => WrAddrGCM, WrData => WrDataGCM,
+                     dIn => dIn, dOut => dOut_GCM, EnI => EnI_GCM, EnO => EnO_GCM, 
+                     encrypt => encrypt_GCM, GCMPhase => phase_GCM, noSusp => noSusp_GCM, 
+                     EnIAEA => EnIAEA_GCM, EnOAEA => EnOAEA_GCM, dInAEA => dInAEA_GCM, dOutAEA => dOutAEA, 
+                     WrEn => WrEn_GCM, WrAddr => WrAddr_GCM, WrData => WrData_GCM,
                      Clock => Clock, Resetn => Resetn); 
 
--- signal GCM unit whether to apply encryption or decryption
-encryptGCM <= not mode(1);
--- Set encrypt and keyExpandFlag signals according to the mode
-encryptAEA <= not mode(1) when chaining_mode = CHAINING_MODE_ECB or chaining_mode = CHAINING_MODE_CBC else
-            '1'; -- always set AEA unit to encryption in CTR or GCMmode
-keyExpandAEA <= mode(0) when chaining_mode = CHAINING_MODE_ECB or chaining_mode = CHAINING_MODE_CBC else
-            '0'; -- never key expand in CTR or GCM mode
 
-EnIGCM <= EnI when chaining_mode = CHAINING_MODE_GCM else
-          '0';
-with chaining_mode select
-EnIMNT <= EnI when CHAINING_MODE_ECB | CHAINING_MODE_CBC | CHAINING_MODE_CTR,
-          '0' when others;
+-- Control AEA component
+process (all)
+begin
+    -- Mode bits give en-/decryption and en-/disabled keyexpansion
+    encryptAEA <= not mode(1);
+    keyExpandAEA <= mode(0);
 
---  forward the data from the Mode Unit to the AEA      
-EnIAEA <=   EnIAEAGCM when chaining_mode = CHAINING_MODE_GCM else
-            EnIAEAMNT;
-dInAEA <=   dInAEAGCM when chaining_mode = CHAINING_MODE_GCM else
-            dInAEAMNT;
-            
--- activate the Mode Unit again after the AEA finished
-EnOAEAGCM <=    EnOAEA when chaining_mode = CHAINING_MODE_GCM else
-                '0';
-with chaining_mode select
-EnOAEAMNT <=    EnOAEA when CHAINING_MODE_ECB | CHAINING_MODE_CBC | CHAINING_MODE_CTR,
-                '0' when others;
+    case chaining_mode is
+        when CHAINING_MODE_ECB =>
+            EnIAEA <= EnI;
+            dInAEA <= dIn;
+
+        when CHAINING_MODE_CBC =>
+            EnIAEA <= EnIAEA_CBC;
+            dInAEA <= dInAEA_CBC;
+
+        when others => -- CTR, GCM
+            -- CTR modes always run AEA in encrypt mode
+            encryptAEA <= '1'; 
+            keyExpandAEA <= '0';
+
+            --  forward the data from the Mode Unit to the AEA      
+            EnIAEA <= EnIAEA_GCM;
+            dInAEA <= dInAEA_GCM;
+    end case;
+
+end process;
+
+
+-- Control CBC unit
+process (all)
+begin
+    encrypt_CBC <= not mode(1);
+
+    if chaining_mode = CHAINING_MODE_CBC then
+        EnI_CBC <= EnI;
+        EnOAEA_CBC <= EnOAEA;
+    else 
+        -- disable input signals 
+        EnI_CBC <= '0';
+        EnOAEA_CBC <= '0';
+    end if;
+end process;
+
+
+-- Control GCM unit for both CTR and GCM mode
+process (all)
+begin
+    -- signal GCM unit whether to apply encryption or decryption
+    encrypt_GCM <= not mode(1);
+
+    phase_GCM <= GCMPhase;
+    noSusp_GCM <= '0';
+
+    EnI_GCM <= EnI;
+    EnOAEA_GCM <= EnOAEA; 
+
+    case chaining_mode is
+        when CHAINING_MODE_CTR =>
+            noSusp_GCM <= '1';
+            phase_GCM <= GCM_PHASE_PAYLOAD;
+            encrypt_GCM <= '-';
+
+        when CHAINING_MODE_GCM =>
+            -- default values apply
+
+        when others => -- non-counter modi; GCM unit not used 
+            -- disable input signals 
+            EnI_GCM <= '0';
+            EnOAEA_GCM <= '0';
+
+    end case;
+end process;
+
+
+-- Control output signals 
+process (all)
+begin
+    case chaining_mode is
+        when CHAINING_MODE_ECB =>
+            EnO <= EnOAEA; 
+            dOut <= dOutAEA;
+
+        when CHAINING_MODE_CBC =>
+            EnO <= EnO_CBC; 
+            dOut <= dOut_CBC;
+
+        when others => -- CTR, GCM
+            EnO <= EnO_GCM; 
+            dOut <= dOut_GCM;
+    end case;
+end process;
+
+
 
 -- forward the final data from the Mode Unit to the outputs
-EnO <=      EnOGCM when chaining_mode = CHAINING_MODE_GCM else
-            EnOMNT;
-dOut <=     dOutGCM when chaining_mode = CHAINING_MODE_GCM else
-            dOutMNT;
+process (all)
+begin
+    case chaining_mode is
+        when CHAINING_MODE_CBC =>
+            WrEn <= WrEn_CBC;
+            WrData <= WrData_CBC;
+            WrAddr <= WrAddr_CBC;
 
--- forward the write signals of the modes
-WrEn <=     WrEnGCM when chaining_mode = CHAINING_MODE_GCM else
-            WrEnMNT;
-WrData <=   WrDataGCM when chaining_mode = CHAINING_MODE_GCM else
-            WrDataMNT;
-WrAddr <=   WrAddrGCM when chaining_mode = CHAINING_MODE_GCM else
-            WrAddrMNT;       
+        when others =>
+            WrEn <= WrEn_GCM;
+            WrData <= WrData_GCM;
+            WrAddr <= WrAddr_GCM;
+    end case;
+end process;
+
+
 end architecture;

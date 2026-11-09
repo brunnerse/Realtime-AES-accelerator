@@ -98,28 +98,46 @@ process begin
 end process;
 
 -- Enable encryption three times
-process begin
-EnCoreI <= '0'; 
-wait for 50 ns; -- Wait until Resetn is over
-EnCoreI <= '1'; 
-testPlaintext <= plaintext1;
-testIV <= IV;
-wait until EnCoreO = '1';
-wait for 10  ns;
-EnCoreI <= '0';
-wait for 1000  ns; -- Wait at least until key expansion is finished is over
-EnCoreI <= '1';
-testIV <= IV; 
-testPlaintext <= plaintext2;
-wait for 10  ns;
-EnCoreI <= '0';
-wait for 1000  ns; -- Wait at least until key expansion is finished is over
-EnCoreI <= '1';
-testIV <= IV; 
-testPlaintext <= plaintext3;
-wait for 10  ns;
-EnCoreI <= '0'; 
-wait;
+process 
+    procedure startAndWaitForCompletion is
+    begin
+        EnI <= '1';
+        wait for 0 ns;
+        report "Starting AES (chaining " & to_string(chaining_mode) & ", mode " & to_string(mode) & ")";
+        report "dIn = " & to_hstring(to_bitvector(coreDIn));
+        report "IV  = " & to_hstring(to_bitvector(coreIV));
+        wait until rising_edge(Clock);
+        EnI <= '0';
+        wait until EnO = '1' and rising_edge(Clock);
+        report "AES finished with dOut = " & to_hstring(to_bitvector(coreDOut));
+        wait for 0 ns;
+    end procedure;
+begin
+    EnI <= '0'; 
+    Resetn <= '0';
+    wait for 50 ns; -- Wait until Resetn is over
+    Resetn <= '1';
+
+    coreKey <= key;
+    coreDIn <= plaintext1;
+    coreIV <= IV;
+
+    
+    startAndWaitForCompletion;
+
+    wait for 20 ns; -- Wait for IV to update; TODO can I avoid this?
+
+    coreIV <= IV; 
+    coreDIn <= plaintext2;
+    startAndWaitForCompletion;
+
+    wait for 20 ns; -- Wait for IV to update
+
+    coreIV <= IV; 
+    coreDIn <= plaintext3;
+    startAndWaitForCompletion;
+
+    wait;
 end process;
 
 -- process to update the IV

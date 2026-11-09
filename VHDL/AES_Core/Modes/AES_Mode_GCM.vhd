@@ -50,6 +50,7 @@ entity AES_Mode_GCM is
            EnO : out std_logic;
            encrypt : in std_logic;
            GCMPhase : in mode_t; 
+           noSusp : in std_logic; -- in Payload phase, this suppresses the Susp calculation so only CTR mode is executed
            -- signals to control the AEA unit
            EnIAEA : out std_logic;
            EnOAEA : in std_logic;
@@ -80,7 +81,7 @@ constant ZERO : std_logic_vector(AES_BLOCKSIZE-2 downto 0) := (others => '0');
 -- we don't need the x^128 in the polynomial
 constant POLYGF : block_t := x"e1000000000000000000000000000000";
 
-
+-- TODO use this function inside GF multiplication process
 function mulGF(val : block_t; prod : block_t) return std_logic_vector is
     variable c, v : block_t;
 begin
@@ -109,6 +110,9 @@ signal lastIdx : integer; -- used for the multiplication process
 
 begin
 
+assert not (noSusp = '1' and GCMPhase = GCM_PHASE_HEADER) 
+    report "noSusp MAY ONLY BE SET IN PAYLOAD PHASE!" severity failure;
+
 -- Use an AddRoundKey unit as XOR;  First XOR unit is for CTR mode, second is for GF2mul
 xorUnit1 : entity work.AddRoundKey
             port map(dIn => dIn1XOR1, dOut => dOutXOR1, roundKey => dIn2XOR1,
@@ -132,9 +136,10 @@ begin
     end if;
 
     -- For decryption, the last thing we do is the Xor between the AEA output and DIN
-    -- Same for the final phase
+    -- Same for the final phase, or when we don't calculate the new Susp
     if (GCMPhase = GCM_PHASE_PAYLOAD and encrypt = '0') 
-        or (GCMPhase = GCM_PHASE_FINAL) then
+        or (GCMPhase = GCM_PHASE_FINAL) 
+        or (noSusp = '1') then
 
         EnO <= EnOXOR1;
     end if;
@@ -175,6 +180,11 @@ begin
     if GCMPhase = GCM_PHASE_INIT then 
         ENIXOR2 <= '-'; -- XOR2 not required during init phase
     end if;
+
+    -- Disable xorUnit2 in noSusp mode -> Also deactivates the following Mul and Susp Write
+    if noSusp = '1' then
+        EnIXOR2 <= '0';
+    end if;
 end process;
 
 -- Control MUL: Always processes the output of XOR2            
@@ -187,7 +197,6 @@ begin
 
     ENIAEA <= EnI;
     dInAEA <= IV;
-
 
     if GCMPhase = GCM_PHASE_INIT then
         dInAEA <= (others => '0'); -- In Init Phase, the input is a 0-vector                

@@ -4,7 +4,10 @@ use IEEE.STD_LOGIC_1164.ALL;
 package common is
 
 -- AEA definitions
+
+-- Allowed Keysizes are 128, 192 or 256 up to AES_MAX_KEYSIZE
 constant AES_KEYSIZE : integer := 128; 
+
 
 -- The official AES standard always uses a block size of 128
 constant AES_BLOCKSIZE : integer := 128;
