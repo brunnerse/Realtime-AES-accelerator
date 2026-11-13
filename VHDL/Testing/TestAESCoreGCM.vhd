@@ -16,10 +16,17 @@ end entity;
 architecture Behavioral of TestAESCoreGCM is
 
 
+constant key : key_t := x"000102030405060708090a0b0c0d0e0f";
+constant plaintext1 : block_t := x"00102030011121310212223203132333";
+constant plaintext2 : block_t := x"000102030405060708090a0b0c0d0e0f";
+constant plaintext3 : block_t := x"affedeadbeefdadcabbeadbeec0cebad";
+
+constant iv1 : block_t := x"f0e0d0c0b0a090807060504030201000";
+
 signal Clock, Resetn : std_logic;
 
-signal testPlaintext, testIV, testCiphertext, testSusp, H : block_t;
-signal testKey : key_t;
+signal coreKey : key_t := key;
+signal coreDIn, coreIV, coreDOut, coreSusp, H : block_t;
 signal EnCoreI, EnCoreO : std_logic;
 
 signal WrEn : std_logic;
@@ -31,14 +38,12 @@ constant chaining_mode : mode_t := CHAINING_MODE_GCM;
 
 begin
 
-testKey <= x"000102030405060708090a0b0c0d0e0f";
-
 
 core: entity work.AES_Core
-    generic map(ADDR_IV => ADDR_IVR0, ADDR_SUSP => ADDR_SUSPR0, ADDR_H => ADDR_HR0)
-    port map(Key => testKey, IV => testIV, H => H, Susp => testSusp,
+    generic map(ADDR_IV => ADDR_IVR, ADDR_SUSP => ADDR_SUSPR, ADDR_H => ADDR_HR)
+    port map(Key => coreKey, IV => coreIV, H => H, Susp => coreSusp,
              WrEn => WrEn, WrAddr => WrAddr, WrData => WrData,
-             dIn => testPlaintext, dOut => testCiphertext,
+             dIn => coreDIn, dOut => coreDOut,
              EnI => EnCoreI, EnO => EnCoreO,
              mode => mode, chaining_mode => chaining_mode, GCMPhase => GCMPhase,
              Clock => Clock, Resetn => Resetn);
@@ -56,65 +61,77 @@ end process;
 
 
 -- Set up GCM encryption
-process begin
-EnCoreI <= '0'; wait for 40  ns; -- Wait until Resetn is over
-EnCoreI <= '1'; 
+process 
+    procedure startAndWaitForCompletion is
+    begin
+        EnCoreI <= '1';
+        wait for 0 ns;
+        report "Starting AES (phase " & to_string(GCMPhase) & ", mode " & to_string(mode) & ")";
+        report "dIn = " & to_hstring(to_bitvector(coreDIn));
+        report "IV  = " & to_hstring(to_bitvector(coreIV));
+        wait until rising_edge(Clock);
+        EnCoreI <= '0';
+        wait until EnCoreO = '1' and rising_edge(Clock);
+        report "AES finished with dOut = " & to_hstring(to_bitvector(coreDOut));
+        wait for 0 ns;
+    end procedure;
+
+begin
+
+Resetn <= '0';
+EnCoreI <= '0'; 
+wait for 40  ns; 
+
+Resetn <= '1';
+
+coreKey <= key;
 GCMPhase <= GCM_PHASE_INIT;
-wait for 10  ns;
-EnCoreI <= '0';
-wait until EnCoreO <= '1'; wait for 20 ns;
+
+startAndWaitForCompletion;
+
+--wait for 20 ns;
+
 -- Enter header phase
 GCMPhase <= GCM_PHASE_HEADER;
-testPlaintext <= x"00102030011121310212223203132333";
-EnCoreI <= '1';
-wait for 10 ns;
-EnCoreI <= '0';
-wait until EnCoreO <= '1'; wait for 10 ns;
+coreDIn <= plaintext1; 
+startAndWaitForCompletion;
 -- another header
-testPlaintext <= x"affedeadbeefdadcabbeadbeec0cabad";
-EnCoreI <= '1';
-wait for 10 ns;
-EnCoreI <= '0';
-wait until EnCoreO <= '1'; wait for 20 ns;
+coreDIn <= plaintext3; 
+startAndWaitForCompletion;
+
 -- Enter payload phase
 GCMPhase <= GCM_PHASE_PAYLOAD;
-EnCoreI <= '1';
-testPlaintext <= x"00102030011121310212223203132333";
-wait for 10 ns;
-EnCoreI <= '0';
-wait until EnCoreO <= '1'; wait for 20 ns;
-wait for 10 ns;
+coreDIn <= plaintext1; 
+startAndWaitForCompletion;
 -- second payload block
-EnCoreI <= '1';
-wait for 10 ns;
-EnCoreI <= '0';
-wait until EnCoreO <= '1'; wait for 20 ns;
+coreDIn <= plaintext1; 
+startAndWaitForCompletion;
 -- third payload block
-testPlaintext <= testKey;
-EnCoreI <= '1';
-wait for 10 ns;
-EnCoreI <= '0';
-wait until EnCoreO <= '1'; wait for 20 ns;
+coreDIn <= key; 
+startAndWaitForCompletion;
+
 -- enter final phase
 GCMPhase <= GCM_PHASE_FINAL;
 wait for 20 ns; -- Wait for IV to change to final IV
 -- gLen(header) & gLen(cipher), length in bits
-testPlaintext <= x"0000000000000100" & x"0000000000000180";
-wait for 10 ns;
---testPlaintext <= (others => '0');
-EnCoreI <= '1';
-wait for 10 ns;
-EnCoreI <= '0';
+coreDIn <= std_logic_vector(
+    to_unsigned(2 * block_t'LENGTH, 64) &
+    to_unsigned(3 * block_t'LENGTH, 64) 
+);
+--coreDIn <= x"0000000000000100" & x"0000000000000180";
+startAndWaitForCompletion;
 wait;
+
 end process;
 
 -- process to update the IV
-process (Resetn, Clock, WrEn, GCMPhase) 
+process (Resetn, Clock) 
 begin
 -- initialize IV
 if Resetn = '0' then
-    testSusp <= (others => '0');
-    testIV <= x"00e0d0c0b0a090807060504000000002";
+    coreSusp <= (others => '0');
+    coreIV <= iv1; 
+    coreIV(31 downto 0) <= x"00_00_00_02";
 -- update IV
 elsif rising_edge(Clock) then
     if WrEn = '1' then
@@ -130,7 +147,7 @@ elsif rising_edge(Clock) then
         end if;
      end if;
      if GCMPhase = GCM_PHASE_FINAL then
-        testIV <=  x"00e0d0c0b0a090807060504000000001";
+        coreIV(31 downto 0) <= x"00_00_00_01";
      end if;
 end if;
 end process;

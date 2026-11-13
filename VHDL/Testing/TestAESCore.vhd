@@ -112,6 +112,9 @@ begin
     
     startAndWaitForCompletion;
 
+    wait for 20 ns; -- Wait for IV to update; TODO can I avoid this?
+
+
     coreIV <= IV; 
     coreDIn <= plaintext2;
     startAndWaitForCompletion;
