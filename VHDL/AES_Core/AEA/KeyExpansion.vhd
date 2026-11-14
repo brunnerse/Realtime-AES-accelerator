@@ -13,6 +13,7 @@ entity KeyExpansion is
         CYCLES_PER_KEY : natural range 1 to 4 := 2
     );
     Port (  userKey : in key_t; 
+            keysize : in mode_t := KEYSIZE_DEFAULT;
             init : in STD_LOGIC;
             reverse : in STD_LOGIC;
 
@@ -26,6 +27,16 @@ end entity;
 
 
 architecture RTL of KeyExpansion is
+
+type nr_array_t is array(0 to 256) of natural;
+constant AES_NR_SEL : nr_array_t := (           -- Number of rounds
+    128 => 10, 
+    192 => 12, 
+    others => 14 
+);
+
+constant AES_NR : natural := AES_NR_SEL(AES_MAX_KEYSIZE);
+constant AES_NK : natural := AES_MAX_NK;
 
 subtype rcon_t is STD_LOGIC_VECTOR(7 downto 0);
 subtype word_t is STD_LOGIC_VECTOR(31 downto 0);

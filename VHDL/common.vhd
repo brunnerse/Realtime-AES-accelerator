@@ -28,6 +28,8 @@ constant KEYSIZE_128 : mode_t := "00";
 constant KEYSIZE_192 : mode_t := "01";
 constant KEYSIZE_256 : mode_t := "10";
 
+constant KEYSIZE_DEFAULT : mode_t; 
+
 constant MODE_ENCRYPTION : mode_t := "00";
 constant MODE_KEYEXPANSION : mode_t := "01";
 constant MODE_DECRYPTION : mode_t := "10";
@@ -71,6 +73,7 @@ function SwapEndian(x : std_logic_vector) return std_logic_vector;
 
 end package;
 
+
 package body common is
 
 function log2( i : natural) return integer is
@@ -97,7 +100,23 @@ function SwapEndian(x : std_logic_vector) return std_logic_vector is
     return r;
 end function;  
 
+-- Helper function to calculate the KEYSIZE_DEFAULT constant
+function keysize_to_mode(keysize_bits : natural) return mode_t is 
+begin
+  if keysize_bits = 192 then
+      return KEYSIZE_192;
+  elsif keysize_bits = 256 then
+      return KEYSIZE_256;
+  elsif keysize_bits = 128 then
+      return KEYSIZE_128;
+  else
+    assert false report "Unsupported keysize" severity failure;
+  end if;
 
+end function;
+
+-- Use maximum supported keysize as default
+constant KEYSIZE_DEFAULT : mode_t := keysize_to_mode(AES_MAX_KEYSIZE);
 
 end package body;
 
@@ -127,8 +146,10 @@ subtype CR_RANGE_PRIORITY is integer range (16+NUM_PRIORITY_BITS-1) downto 16;
 subtype CR_RANGE_GCMPHASE is integer range 14 downto 13;
 constant CR_POS_CCFIE : integer := 9;
 constant CR_POS_CCFC : integer := 7;
+subtype CR_RANGE_KEYSIZE_SEL is integer range 2 downto 1;
 subtype CR_RANGE_CHMODE is integer range 6 downto 5;
 subtype CR_RANGE_MODE is integer range 4 downto 3;
+
 constant CR_POS_EN : integer := 0;
 
 constant SR_POS_IRQ : integer := 0;

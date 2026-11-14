@@ -11,6 +11,7 @@ entity AEA is
        dIn : in block_t; 
        dOut : out block_t; 
        key : in key_t; 
+       keysize : in mode_t := KEYSIZE_DEFAULT; 
        encrypt : in STD_LOGIC;
        -- for encrypt = 1, keyExpand=1 means just keyExpansion, for encrypt = 0, keyExpand=0 means no KeyExpansion
        keyExpand : in STD_LOGIC; 
@@ -32,18 +33,18 @@ constant AES_NR_SEL : nr_array_t := (           -- Number of rounds
     to_integer(unsigned(KEYSIZE_256)) => to_unsigned(14, round_t'LENGTH)
 );
 
-signal aes_nr : round_t;
+signal aes_nr : round_t := AES_NR_SEL(to_integer(unsigned(KEYSIZE_DEFAULT)));
 
 
 type state_t is (Idle, KeyExpansion, Rounds, PreARK);
-
-signal prevEnI : std_logic;
 
 signal currentRound : round_t; 
 signal state : state_t;
 
 signal roundKey : block_t;
 signal keyexpInit, keyexpCalcNextKey, keyexpReverse : std_logic;
+
+signal keycalc_Count : unsigned(2 downto 0);
 
 signal dataState : block_t;
 signal dInSB : block_t;
@@ -100,14 +101,17 @@ MC : entity work.MixColumns
 
     
 --------------------------------
-aes_nr <= AES_NR_SEL(to_integer(unsigned(keysize))); -- TODO better as register??
+
+gen_dynamic_nr: if not AES_KEYSIZE_FIXED generate
+    -- TODO better as register??
+    aes_nr <= AES_NR_SEL(to_integer(unsigned(keysize))); 
+end generate;
 
 --------------------------------
 -- KeyExpansion control 
 
-prevEnI <= EnI when rising_edge(Clock);
  
--- TODO improve this process
+KeyExpansion_Control:
 process (all)
 begin
     keyExpInit <= '0';
@@ -117,37 +121,37 @@ begin
 
     if EnI = '1' then
         -- Initialize keyexpansion at start (except for solo-decryption)
-        if encrypt = '1' or keyExpand = '1' then
-            keyExpInit <= '1';   
-            keyExpReverse <= '0';
-        else
-            -- solo-decryption: Calculate next round key immediately
-            keyExpCalcNextKey <= '1';
+        if not (encrypt = '0' and keyExpand = '0') then
+            keyExpInit <= '1';
+            keyExpReverse <= '0'; -- We always initialize for forward key expansion here
+                                  -- As we initialize for solo-decryption at the end of the last round
         end if;
+
+        keyExpCalcNextKey <= '1'; -- For solo-decryption, start round key calculation immediately (if init set, this is ignored)
     end if;
 
-    -- Encryption: First cycle init, second cycle roudn key calculation
-    if prevEnI = '1' and encrypt = '1' then
+    if EnO = '1' then
+        -- In the final cycle round, reset back to decryption init state for next run 
+        keyExpInit <= '1';
+        keyExpReverse <= '1';
+    end if;
+
+    -- In KeyExpansion state: Continuously run forward key expansion
+    if state = KeyExpansion then
+        keyExpReverse <= '0';
         keyExpCalcNextKey <= '1'; 
     end if;
 
-    if state = KeyExpansion then
-        keyExpCalcNextKey <= '1'; -- Run KeyExpansion one cycle later since initializing in the first cycle 
-        keyExpReverse <= '0';
+    -- Encryption: First cycle is initialization, 
+    -- therefore we start the round key calculation in the second cycle (SubBytes step)
+    if encrypt = '1' and currentRound = 1 and subEn(EN_IDX_SB) = '1' then
+        keyExpCalcNextKey <= '1'; 
     end if;
 
     -- Always start calculating next key once we use the current one
-    if EnARK = '1' then
-        if currentRound = aes_nr then
-            -- In the last round, reset back to decryption init state for next run 
-            keyExpReverse <= '1';
-            keyExpInit <= '1';
-        else
-            keyExpCalcNextKey <= '1';
-        end if;
+    if subEn(EN_IDX_ARK) = '1' and currentRound /= aes_nr then
+        keyExpCalcNextKey <= '1';
     end if;
-
-
 end process;
 
 
@@ -168,7 +172,7 @@ prevSubEn <= subEn when rising_edge(Clock);
 -- Assign dataState the output data of the component that was enabled in the last cycle
 process (all)
 begin
-    -- Assign data state according to En
+    -- Assign data state according to En of previous cycle
     case prevSubEn is 
         when "100" => 
             dataState <= dOutMC;
@@ -186,7 +190,6 @@ dOut <= dOutARK;
 
 -- State Machine that coordinates the rounds
 process (Clock)
-    variable keycalc_count : unsigned(2 downto 0);
 begin
 if rising_edge(Clock) then
 
@@ -200,8 +203,9 @@ if rising_edge(Clock) then
     else
         case (state) is
             when Idle =>
-                currentRound <= to_unsigned(1, currentRound'length);
+
                 subEn <= (others => '0');
+                currentRound <= to_unsigned(1, currentRound'length);
 
                 -- when an encryption starts, change currentRound and isLastRound to its encryption init values
                 -- otherwise, keep them on their decryption initial values
@@ -209,7 +213,7 @@ if rising_edge(Clock) then
                     -- Depending on keyExpand, either do keyexpansion first or go directly to Rounds
                     if keyExpand = '1' then
                         state <= KeyExpansion;
-                        keycalc_count := to_unsigned(0, keycalc_count'length);
+                        keycalc_count <= to_unsigned(0, keycalc_count'length);
                     else
                         state <= Rounds;
                         -- First step after initial AddRoundKey is SubBytes for both
@@ -224,13 +228,19 @@ if rising_edge(Clock) then
 
                 assert keyExpand = '1' severity failure;
 
+                -- keycalc_count counts compute cycles for current roundkey
+                keycalc_count <= keycalc_count + 1; 
+
+                -- If in last cycle of current round key calculation
                 if keycalc_count = CYCLES_PER_ROUNDKEY-1 then
 
-                    keycalc_count := to_unsigned(0, keycalc_count'length);
+                    keycalc_count <= to_unsigned(0, keycalc_count'length);
 
                     currentRound <= currentRound + 1;
 
                     if currentRound = aes_nr then
+                        currentRound <= to_unsigned(1, currentRound'length);
+
                         if encrypt = '1' then
                             state <= Idle; -- For encryption, stop after last roundkey has been calculated 
                             EnO <= '1';
@@ -239,19 +249,16 @@ if rising_edge(Clock) then
                             state <= PreARK;
                         end if;
                     end if;
-                else
-                    keycalc_count := keycalc_count + 1; 
                 end if;
-            
+
+        
             when PreARK =>
-                currentRound <= to_unsigned(1, currentRound'length);
                 state <= Rounds; 
                 -- Next step is SB since MixColumns is skipped
                 subEn <= (EN_IDX_SB => '1', others => '0'); 
 
             -- RoundState: AEA is executing Rounds         
             when Rounds =>
-
                 if encrypt = '1' then
                     subEn <= subEn rol 1; -- Encryption: Run steps in loop in order
                 else
@@ -259,6 +266,7 @@ if rising_edge(Clock) then
                 end if;
 
                 -- In last round of encryption: Skip MixColumns, go straight from SB to ARK
+                -- For decryption, we skip MixColumns in the first round, which we already did in the Idle->Rounds transition
                 if currentRound = aes_nr and encrypt = '1' and subEn(EN_IDX_SB) = '1' then
                     subEn <= (EN_IDX_ARK => '1', others => '0'); 
                 end if;
@@ -269,9 +277,9 @@ if rising_edge(Clock) then
                     -- Update round number, or quit in last round
                     if currentRound = aes_nr then
                         -- Last round finishes in next cycle
-
-                        state <= Idle;
                         EnO <= '1';
+                        state <= Idle;
+                        currentRound <= to_unsigned(1, currentRound'length);
                     else
                         currentRound <= currentRound + 1;
                     end if;

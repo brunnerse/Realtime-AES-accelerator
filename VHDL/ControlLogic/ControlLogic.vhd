@@ -184,9 +184,11 @@ signal dataSize : std_logic_vector(DATA_WIDTH-1 downto 0);
 signal sourceAddress, destAddress : std_logic_vector(M_RV_addr'LENGTH-1 downto 0);
 
 signal CCFIE : std_logic;
+-- TODO better naming scheme
 signal modeSignal : mode_t; 
 signal chainingModeSignal : mode_t; 
 signal GCMPhaseSignal : mode_t; 
+
 
 begin
 
