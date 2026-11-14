@@ -6,19 +6,22 @@ package common is
 ------------------------
 -- AEA definitions
 
+-- TODO rather as generic of AES_Unit
+constant AES_KEYSIZE_FIXED : boolean := true;
+
 -- Allowed Keysizes are 128, 192 or 256 up to AES_MAX_KEYSIZE
-constant AES_KEYSIZE : integer := 128; 
+-- TODO rather as generic of AES_Unit (if possible)
+constant AES_MAX_KEYSIZE : integer := 128; 
 
 
 -- The official AES standard always uses a block size of 128
 constant AES_BLOCKSIZE : integer := 128;
 
-constant AES_NR : natural := 10;            -- Number of rounds
-CONSTANT AES_NK : natural := AES_KEYSIZE/32;   -- Number of columns in the cipher key
 CONSTANT AES_NB : natural := AES_BLOCKSIZE/32; -- Number of columns in a block
+CONSTANT AES_MAX_NK : natural := AES_MAX_KEYSIZE/32;   -- Number of columns in the cipher key
 
 subtype block_t is std_logic_vector(AES_BLOCKSIZE-1 downto 0);
-subtype key_t is std_logic_vector(AES_KEYSIZE-1 downto 0);
+subtype key_t is std_logic_vector(AES_MAX_KEYSIZE-1 downto 0);
 
 -- AES Core definitions
 

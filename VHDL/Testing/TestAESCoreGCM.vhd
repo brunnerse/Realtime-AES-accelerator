@@ -16,7 +16,9 @@ end entity;
 architecture Behavioral of TestAESCoreGCM is
 
 
-constant key : key_t := x"000102030405060708090a0b0c0d0e0f";
+constant key1 : std_logic_vector(255 downto 0) := 
+    x"000102030405060708090a0b0c0d0e0f_00000000000000000000000000000000"; 
+
 constant plaintext1 : block_t := x"00102030011121310212223203132333";
 constant plaintext2 : block_t := x"000102030405060708090a0b0c0d0e0f";
 constant plaintext3 : block_t := x"affedeadbeefdadcabbeadbeec0cebad";
@@ -25,7 +27,7 @@ constant iv1 : block_t := x"f0e0d0c0b0a090807060504030201000";
 
 signal Clock, Resetn : std_logic;
 
-signal coreKey : key_t := key;
+signal coreKey : key_t := key1(255 downto 256-key_t'LENGTH); 
 signal coreDIn, coreIV, coreDOut, coreSusp, H : block_t;
 signal EnCoreI, EnCoreO : std_logic;
 
@@ -84,7 +86,6 @@ wait for 40  ns;
 
 Resetn <= '1';
 
-coreKey <= key;
 GCMPhase <= GCM_PHASE_INIT;
 
 startAndWaitForCompletion;
@@ -107,7 +108,7 @@ startAndWaitForCompletion;
 coreDIn <= plaintext1; 
 startAndWaitForCompletion;
 -- third payload block
-coreDIn <= key; 
+coreDIn <= plaintext2; 
 startAndWaitForCompletion;
 
 -- enter final phase

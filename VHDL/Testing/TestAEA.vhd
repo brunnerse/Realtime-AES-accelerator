@@ -17,6 +17,7 @@
 -- Additional Comments:
 -- 
 ----------------------------------------------------------------------------------
+use std.env.ALL;
 
 package test_pkg is
 --    type test_case_t is (All_Cases, Encryption_Only);
@@ -112,6 +113,8 @@ process
 
     variable ciphertext_x, ciphertext_y : block_t := (others => '0');
 
+    variable test_waittime : time := 0 ns;
+
 begin
     if now < 50 ns then 
         Resetn <= '0';
@@ -134,7 +137,7 @@ begin
 
     if isTestCaseEnabled(ENCRYPT_y)
     then 
-        wait for 10 ns; -- TODO try lower wait time
+        wait for test_waittime; 
         testKey <= key2(255 downto 256-testKey'length); 
         encrypt <= '1'; keyExpand <= '0';
         dIn <= plaintext2;
@@ -147,7 +150,7 @@ begin
 
     if isTestCaseEnabled(DECRYPT_y_1)  -- Decrypt with same key with no break in between
     then 
-        --wait for 50 ns; -- TODO try with 0 wait time
+        wait for test_waittime; 
         encrypt <= '0'; keyExpand <= '0';
         dIn <= ciphertext_y;
         startAndWaitForCompletion;
@@ -156,7 +159,7 @@ begin
     if isTestCaseEnabled(DECRYPT_y_2)  -- Decrypt with same key
     then 
         dIn <= (others => '0');
-        wait for 50 ns; -- TODO after it works with delay, try without
+        wait for test_waittime; 
         encrypt <= '0'; keyExpand <= '0';
         dIn <= ciphertext_y;
         startAndWaitForCompletion;
@@ -175,7 +178,7 @@ begin
         startAndWaitForCompletion;
     end if;
 
-    --wait for 20 ns;  -- TODO try with/without wait phase
+    wait for test_waittime;
 
     if isTestCaseEnabled(DEC_KEYEXP_x)  -- Decrypt after keyexpansion 
     then
@@ -188,7 +191,7 @@ begin
 
     if isTestCaseEnabled(DEC_KEYEXP_y)  -- Decrypt with key expansion 
     then
-        wait for 30 ns; 
+        wait for test_waittime; 
         report "Resetting...";
         Resetn <= '0'; -- Reset round keys
         wait until rising_edge(Clock);
@@ -201,12 +204,19 @@ begin
         startAndWaitForCompletion;
     end if;
 
-    -- wait;
-    -- repeat with different key size
-    keysize <= std_logic_vector((unsigned(keysize) + 1) rem 3);
-    wait for 0 ns;
+
+    -- Prepare next iteration
     report "----------------------";
-    report "New KEYSIZE: " & to_string(keysize); 
+
+    test_waittime := 50 ns when test_waittime = 0 ns else 0 ns;
+    
+
+    if not AES_KEYSIZE_FIXED then
+        -- repeat with different key size
+        keysize <= std_logic_vector((unsigned(keysize) + 1) rem 3);
+        wait for 0 ns;
+        report "New KEYSIZE: " & to_string(keysize); 
+    end if;
 end process;
 
 

@@ -40,10 +40,12 @@ architecture Behavioral of TestAESCore is
 -- Test mode and chaining_mode for the AES Core
 signal mode : mode_t := MODE_ENCRYPTION;
 --signal mode : mode_t := MODE_KEYEXPANSION_AND_DECRYPTION;
-signal chaining_mode : mode_t := CHAINING_MODE_CBC;
+signal chaining_mode : mode_t := CHAINING_MODE_ECB;
 
+constant key1 : std_logic_vector(255 downto 0) := 
+    x"000102030405060708090a0b0c0d0e0f_00000000000000000000000000000000"; 
 
-constant key : key_t := x"000102030405060708090a0b0c0d0e0f";
+constant key : key_t := key1(255 downto 256-key_t'LENGTH); 
 constant plaintext1 : block_t := x"00102030011121310212223203132333";
 constant plaintext2 : block_t := x"00010203101112132021222330313233";
 -- x"000102030405060708090a0b0c0d0e0f";
@@ -72,12 +74,13 @@ begin
 -- Set GCM signals H, Susp and GCMPhase to dummy values
 core: entity work.AES_Core
     generic map(ADDR_IV => ADDR_IVR, ADDR_SUSP => ADDR_SUSPR, ADDR_H => ADDR_HR)
-    port map(Key => coreKey, IV => coreIV, H => H, Susp => Susp,
-             WrEn => WrEn, WrAddr => WrAddr, WrData => WrData,
-             dIn => coreDIn, dOut => coreDOut,
-             EnI => EnI, EnO => EnO,
-             mode => mode, chaining_mode => chaining_mode, GCMPhase => "00",
-             Clock => Clock, Resetn => Resetn);
+    port map(Key => coreKey, keysize => KEYSIZE_DEFAULT,
+            IV => coreIV, H => H, Susp => Susp,
+            WrEn => WrEn, WrAddr => WrAddr, WrData => WrData,
+            dIn => coreDIn, dOut => coreDOut,
+            EnI => EnI, EnO => EnO,
+            mode => mode, chaining_mode => chaining_mode, GCMPhase => "00",
+            Clock => Clock, Resetn => Resetn);
 
 
 -- processes for Clock and reset signal
@@ -100,6 +103,8 @@ process
         wait for 0 ns;
     end procedure;
 begin
+   report "Testing Chaining mode " & to_string(chaining_mode) & " for AES" & to_string(AES_MAX_KEYSIZE);
+
     EnI <= '0'; 
     Resetn <= '0';
     wait for 50 ns; -- Wait until Resetn is over
@@ -125,7 +130,20 @@ begin
     coreDIn <= plaintext3;
     startAndWaitForCompletion;
 
-    wait;
+
+
+    -- prepare next iteration
+    report "----------------------";
+
+    chaining_mode <= 
+        CHAINING_MODE_CBC when chaining_mode = CHAINING_MODE_ECB else 
+        CHAINING_MODE_CTR when chaining_mode = CHAINING_MODE_CBC else 
+        CHAINING_MODE_ECB;
+    
+    Resetn <= '1';
+    wait for 0 ns;
+    Resetn <= '0';
+
 end process;
 
 -- process to update the IV
