@@ -28,6 +28,9 @@ end entity;
 
 architecture RTL of KeyExpansion is
 
+subtype nk_t is unsigned(3 downto 0); -- Values 4, 6, 8
+subtype wordidx_t is unsigned(5 downto 0);  -- Max value 53?
+
 type nr_array_t is array(0 to 256) of natural;
 constant AES_NR_SEL : nr_array_t := (           -- Number of rounds
     128 => 10, 
@@ -36,83 +39,49 @@ constant AES_NR_SEL : nr_array_t := (           -- Number of rounds
 );
 
 constant AES_NR : natural := AES_NR_SEL(AES_MAX_KEYSIZE);
-constant AES_NK : natural := AES_MAX_NK;
+constant AES_NK : nk_t := to_unsigned(AES_MAX_NK, 4);
 
 subtype rcon_t is STD_LOGIC_VECTOR(7 downto 0);
 subtype word_t is STD_LOGIC_VECTOR(31 downto 0);
-type words_t is array(0 to AES_NK-1) of word_t; 
-
-subtype wordidx_t is unsigned(5 downto 0);  -- Max value 53?
-
-
-function calcNextWord(W : words_t; wordIdx : wordidx_t; RCon : rcon_t) return word_t is
-    variable v_nextW : word_t;
-    variable v_temp : STD_LOGIC_VECTOR(31 downto 0);          
-begin  
-    -- We essentially calculate W(i) from W(i-AES_NK) to W(i-1) 
-    -- wordIdx equals i
-
-    v_temp := W(AES_NK-1); 
-
-    -- TODO use something more efficient than rem?
-    if wordIdx rem AES_NK = 0 then -- TODO key size as parameter
-        -- Rotate word: rol 8
-        v_temp := v_temp(23 downto 0) & v_temp(31 downto 24);
-        -- perform substitution for each byte 
-        v_temp := SubBytesInVec(v_temp); 
-        -- xor with Rcon constant
-        v_temp(31 downto 24) := v_temp(31 downto 24) xor Rcon; -- Only highest byte, since Rcon is extended to  [Rcon 00 00 00]
-
-        --report "Word " & to_string(wordIdx) & ": Used Rcon  " & to_hstring(Rcon);
-
-    elsif AES_NK > 6 and wordIdx rem AES_NK = 4 then
-        -- Special rule for AES256: sbox substitution for middle word
-        v_temp := SubBytesInVec(v_temp); 
-    end if;
-    
-    v_nextW := W(0) xor v_temp; -- W(0) = W{i-N}
-
-    --report "Word " & to_string(wordIdx) & ": " & to_hstring(v_nextW);
-
-    return v_nextW;
-end function;
-
+type words_t is array(0 to AES_MAX_NK-1) of word_t; 
 
 
 
 
 -- wordIdx is the idx of the word being calculated 
-function calcPrevWord(W : words_t; wordIdx : wordidx_t; RCon : rcon_t) return word_t is
+function nextWord(W : words_t; RCon : rcon_t; 
+    reverse_dir : std_logic ; wordIdxRemNK : wordidx_t; Nk : nk_t) 
+return word_t is
     variable v_prevW : word_t;
     variable v_temp : STD_LOGIC_VECTOR(31 downto 0);          
 begin  
     -- We essentially calculate W(i) from W(i+1) to W(i+AES_NK) 
     -- wordIdx equals i
 
-    v_temp := W(AES_NK-2);  
+    if reverse_dir /= '1' then
+        v_temp := W(to_integer(Nk)-1);  
+        v_prevW := W(0);
+    else
+        v_temp := W(to_integer(Nk)-2);  
+        v_prevW := W(to_integer(Nk)-1);
+    end if;
 
-    -- TODO use something more efficient than rem?
-    if wordIdx rem AES_NK = 0 then 
-        -- Rotate word: rol 8
-        v_temp := v_temp(23 downto 0) & v_temp(31 downto 24);
-        -- perform substitution for each byte 
-        v_temp := SubBytesInVec(v_temp); 
+    if wordIdxRemNK rem Nk = 0 then 
+        v_temp := v_temp(23 downto 0) & v_temp(31 downto 24); -- Rotate word: rol 8
+    end if;
+    if wordIdxRemNK rem Nk = 0 or (Nk = 8 and wordIdxRemNK rem Nk= 4) then
+        v_temp := SubBytesInVec(v_temp);  -- perform substitution for each byte 
+    end if;
+    if wordIdxRemNK rem Nk= 0 then
         -- xor with Rcon constant
         v_temp(31 downto 24) := v_temp(31 downto 24) xor Rcon; -- Only highest byte, since Rcon is extended to  [Rcon 00 00 00]
-
-        --report "Word " & to_string(wordIdx) & ": Used Rcon  " & to_hstring(Rcon);
-
-    elsif AES_NK > 6 and wordIdx rem AES_NK = 4 then
-        -- Special rule for AES256: sbox substitution for middle word
-        v_temp := SubBytesInVec(v_temp); 
     end if;
-    
-    v_prevW := W(AES_NK-1) xor v_temp; -- W(0) = W{i-N}
 
-    --report "Word " & to_string(wordIdx) & ": " & to_hstring(v_prevW);
+    return v_prevW xor v_temp; 
 
     return v_prevW;
 end function;
+
 
 
 ----------
@@ -120,16 +89,16 @@ end function;
 procedure updateWords(variable W : inout words_t; newWord : in word_t) is
 begin
 
-    for i in 0 to AES_NK-2 loop
+    for i in 0 to AES_MAX_NK-2 loop
         W(i) := W(i+1);   
     end loop;
 
-    W(AES_NK-1) := newWord;  
+    W(to_integer(AES_NK)-1) := newWord;  
 end procedure;
 
 procedure updateWordsInv(variable W : inout words_t; newWord : in word_t) is
 begin
-    for i in AES_NK-1 downto 1 loop
+    for i in AES_MAX_NK-1 downto 1 loop
         W(i) := W(i-1);   
     end loop;
 
@@ -203,11 +172,11 @@ if rising_edge(Clock) then
         -- TODO test different init scheme 
         if init = '1' then
             if reverse /= '1' then
-                for i in 0 to AES_NK-1 loop
+                for i in 0 to AES_MAX_NK-1 loop
                     v_W(i) := userKey(userKey'HIGH-32*i downto userKey'HIGH-31-32*i); 
                 end loop;
 
-                v_nextWordIdx := to_unsigned(AES_NK, wordidx_t'LENGTH);
+                v_nextWordIdx := resize(AES_NK, wordidx_t'LENGTH);
 
                 RCon <= x"01"; 
 
@@ -230,47 +199,44 @@ if rising_edge(Clock) then
 
             update_ctr <= update_ctr + 1;
 
-            if reverse /= '1' then
+            -- Do up to NB updates since next round key is always NB words
+            for i in 0 to AES_NB/CYCLES_PER_KEY-1 loop
 
-                -- Do up to NB updates since next round key is always NB words
-                for i in 0 to AES_NB/CYCLES_PER_KEY-1 loop
+                if reverse = '1' then
+                    v_nextWordIdx := v_nextWordIdx - 1;
+                end if;
+
+                if reverse /= '1' then
                     -- Calculate one word, then shift them all
                     updateWords(v_W, 
-                        calcNextWord(v_W, v_nextWordIdx, RCon));
+                        nextWord(v_W, RCon, '0', v_nextWordIdx, AES_NK));
+                else
+                    -- Calculate one word, then shift them all
+                    updateWordsInv(v_W, 
+                        nextWord(v_W, RCon, '1', v_nextWordIdx, AES_NK));
+                end if;
 
-                    -- Check if we used the RCon constant 
-                    if v_nextWordIdx rem AES_NK = 0 then
+                -- Check if we used the RCon constant 
+                if v_nextWordIdx rem AES_NK = 0 then
 
+                    if reverse /= '1' then
                         finalRcon <= RCon; -- Store the lastest used RCon in finalRCon
-
                         if v_nextWordIdx < AES_NR*4 then
                             calcNextRcon(RCon); -- Calculate the next RCon
                         end if;
-                    end if;
-
-                    v_nextWordIdx := v_nextWordIdx + 1;
-                end loop;
-
-                -- Store the most recently calculated W as finalW 
-                finalWords <= v_W;
-            else
-                -- Reverse KeyExpansion
-
-                -- Do up to NB updates since next round key is always NB words
-                for i in 0 to AES_NB/CYCLES_PER_KEY-1 loop
-
-                    v_nextWordIdx := v_nextWordIdx - 1;
-
-                    -- Calculate one word, then shift them all
-                    updateWordsInv(v_W, 
-                        calcPrevWord(v_W, v_nextWordIdx, RCon));
-
-                    -- Check if we used the RCon constant 
-                    if v_nextWordIdx rem AES_NK = 0 then
+                    else
                         calcPrevRcon(RCon);
                     end if;
+                end if;
 
-                end loop;
+                if reverse /= '1' then
+                    v_nextWordIdx := v_nextWordIdx + 1;
+                end if;
+           end loop;
+
+            if reverse /= '1' then 
+                -- Store the most recently calculated W as finalW 
+                finalWords <= v_W;
             end if;
         end if;
 
