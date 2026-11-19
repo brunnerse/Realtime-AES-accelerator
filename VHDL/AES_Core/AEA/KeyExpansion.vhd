@@ -28,23 +28,28 @@ end entity;
 
 architecture RTL of KeyExpansion is
 
+    
 subtype nk_t is unsigned(3 downto 0); -- Values 4, 6, 8
-subtype wordidx_t is unsigned(5 downto 0);  -- Max value 53?
-
-type nr_array_t is array(0 to 256) of natural;
-constant AES_NR_SEL : nr_array_t := (           -- Number of rounds
-    128 => 10, 
-    192 => 12, 
-    others => 14 
-);
-
-constant AES_NR : natural := AES_NR_SEL(AES_MAX_KEYSIZE);
-constant AES_NK : nk_t := to_unsigned(AES_MAX_NK, 4);
+subtype wordidx_t is unsigned(2 downto 0);  -- Range 0 to 7 (since max mod NK = 8) 
 
 subtype rcon_t is STD_LOGIC_VECTOR(7 downto 0);
 subtype word_t is STD_LOGIC_VECTOR(31 downto 0);
 type words_t is array(0 to AES_MAX_NK-1) of word_t; 
 
+
+
+
+
+
+type nk_array_t is array(0 to 2) of nk_t;
+constant AES_NK_SEL : nk_array_t := (     
+    to_integer(unsigned(KEYSIZE_128)) => to_unsigned(128/32, nk_t'LENGTH),
+    to_integer(unsigned(KEYSIZE_192)) => to_unsigned(192/32, nk_t'LENGTH),
+    to_integer(unsigned(KEYSIZE_256)) => to_unsigned(256/32, nk_t'LENGTH)
+);
+
+
+constant AES_NK : nk_t := AES_NK_SEL(to_integer(unsigned(KEYSIZE_DEFAULT)));
 
 
 
@@ -66,13 +71,13 @@ begin
         v_prevW := W(to_integer(Nk)-1);
     end if;
 
-    if wordIdxRemNK rem Nk = 0 then 
+    if wordIdxRemNK = 0 then 
         v_temp := v_temp(23 downto 0) & v_temp(31 downto 24); -- Rotate word: rol 8
     end if;
-    if wordIdxRemNK rem Nk = 0 or (Nk = 8 and wordIdxRemNK rem Nk= 4) then
+    if wordIdxRemNK = 0 or (Nk = 8 and wordIdxRemNK = 4) then
         v_temp := SubBytesInVec(v_temp);  -- perform substitution for each byte 
     end if;
-    if wordIdxRemNK rem Nk= 0 then
+    if wordIdxRemNK = 0 then
         -- xor with Rcon constant
         v_temp(31 downto 24) := v_temp(31 downto 24) xor Rcon; -- Only highest byte, since Rcon is extended to  [Rcon 00 00 00]
     end if;
@@ -106,18 +111,18 @@ begin
 end procedure;
 
 
-procedure calcNextRcon(signal RCon : inout rcon_t) is 
+function nextRcon(RCon : rcon_t) return rcon_t is 
 begin
     -- Multiple Rcon by x (i.e. 02) in GF(2^8) modulo m(x ) = x^8 + x^4 + x^3 + x + 1 
     if RCon(7) = '0' then -- RCon < 0x80
-        RCon <= RCon(6 downto 0) & '0';   -- Multiply by x equals left shift by 1
+        return RCon(6 downto 0) & '0';   -- Multiply by x equals left shift by 1
     else -- Result would not be representable by 8 bits; reduce by subtracting m(x) 
-        RCon <= (RCon(6 downto 0) & '0') xor x"1b"; 
+        return (RCon(6 downto 0) & '0') xor x"1b"; 
     end if;
-end procedure;
+end function;
 
 
-procedure calcPrevRcon(signal RCon : inout rcon_t) is 
+function prevRcon(RCon : rcon_t) return rcon_t is 
 begin
     -- Reverse multiplication of Rcon by x (i.e. 02) in GF(2^8)
 
@@ -125,14 +130,15 @@ begin
     -- Bit 0 can only by '1' if a reduction happened, since a mere left shift always set bit 0 to '0' 
     if RCon(0) = '0' then  
         -- Step was a mere left shift -> reverse via right shift
-        RCon <= std_logic_vector(shift_right(unsigned(RCon), 1)); 
-        Rcon(7) <= '0'; -- Since no reduction happened, MSB must have been a '0'
+        -- Since no reduction happened, MSB must have been a '0'
+        return '0' & Rcon(7 downto 1);
     else 
         -- Step was left shift + reduction; reverse by adding m(x), then doing a right shift 
-        RCon <= std_logic_vector(shift_right(unsigned(RCon xor x"1b"), 1));
-        RCon(7) <= '1'; -- Since reduction happened, MSB must have been a '1'
+        -- Since reduction happened, MSB must have been a '1'
+        return '1' & std_logic_vector(resize(shift_right(unsigned(RCon xor x"1b"), 1), rcon_t'length-1));
     end if;
-end procedure;
+end function;
+
 
 
 -- The Index of the key that is being calculated in this cycle
@@ -142,7 +148,6 @@ signal finalRcon : rcon_t;
 signal finalWords : words_t;
 
 signal W : words_t;
-signal nextWordIdx : wordidx_t;
 
 signal update_ctr : unsigned(log2(CYCLES_PER_KEY)-1 downto 0);
 
@@ -152,12 +157,31 @@ begin
 assert CYCLES_PER_KEY /= 3 severity failure;
 
 
+-- aes_nk is never changed if this process is not generated
+-- -> allows synthesis optimization due to constant NK 
+gen_fixed: if not AES_KEYSIZE_FIXED generate 
+    process (Clock)
+    begin
+    if rising_edge(Clock) then
+        if init = '1' then
+--            aes_nk <= AES_NK_SEL(to_integer(unsigned(keysize))); 
+            null;
+        end if;
+    end if;
+    end process;
+end generate;
+
+
+
 process (Clock)
 
     variable v_W : words_t; 
     -- v_nextWordIdx equals index of next word to calculate,
     -- i.e. for reverse, it decrements (technically prevWordIdx)
-    variable v_nextWordIdx : unsigned(5 downto 0); -- Max value 56 (for AES256) -> 6 bits sufficient
+
+    -- v_wordIdxRemNK equals index of next word to calculate module Nk.
+    -- for reverse, it decrements 
+    variable v_wordIdxRemNK : wordidx_t; -- Range is 0 to 7 as max NK is 8 -> 3 bits
 
 begin
 if rising_edge(Clock) then
@@ -171,12 +195,15 @@ if rising_edge(Clock) then
     else
         -- TODO test different init scheme 
         if init = '1' then
+
+            v_wordIdxRemNK := to_unsigned(0, wordidx_t'LENGTH);
+            update_ctr <= to_unsigned(0, update_ctr'LENGTH);
+
             if reverse /= '1' then
                 for i in 0 to AES_MAX_NK-1 loop
                     v_W(i) := userKey(userKey'HIGH-32*i downto userKey'HIGH-31-32*i); 
                 end loop;
 
-                v_nextWordIdx := resize(AES_NK, wordidx_t'LENGTH);
 
                 RCon <= x"01"; 
 
@@ -189,10 +216,8 @@ if rising_edge(Clock) then
                 v_W := finalWords;
                 RCon <= finalRcon; 
 
-                v_nextWordIdx := to_unsigned(4 + AES_NR * AES_NB - 4, wordidx_t'LENGTH);
             end if;
 
-            update_ctr <= to_unsigned(0, update_ctr'LENGTH);
 
         elsif calcNextRoundKey = '1' or (update_ctr'LENGTH > 0 and update_ctr /= 0) then
             -- Calculate words for next round key until another full key has been calculated
@@ -203,34 +228,34 @@ if rising_edge(Clock) then
             for i in 0 to AES_NB/CYCLES_PER_KEY-1 loop
 
                 if reverse = '1' then
-                    v_nextWordIdx := v_nextWordIdx - 1;
+                    v_wordIdxRemNK := v_wordIdxRemNK - 1 when v_wordIdxRemNK /= 0 
+                        else resize(aes_nk-1, wordidx_t'LENGTH); 
                 end if;
 
                 if reverse /= '1' then
                     -- Calculate one word, then shift them all
                     updateWords(v_W, 
-                        nextWord(v_W, RCon, '0', v_nextWordIdx, AES_NK));
+                        nextWord(v_W, RCon, '0', v_wordIdxRemNK, AES_NK));
                 else
                     -- Calculate one word, then shift them all
                     updateWordsInv(v_W, 
-                        nextWord(v_W, RCon, '1', v_nextWordIdx, AES_NK));
+                        nextWord(v_W, RCon, '1', v_wordIdxRemNK, AES_NK));
                 end if;
 
                 -- Check if we used the RCon constant 
-                if v_nextWordIdx rem AES_NK = 0 then
+                if v_wordIdxRemNK = 0 then
 
                     if reverse /= '1' then
                         finalRcon <= RCon; -- Store the lastest used RCon in finalRCon
-                        if v_nextWordIdx < AES_NR*4 then
-                            calcNextRcon(RCon); -- Calculate the next RCon
-                        end if;
+                        RCon <= nextRcon(RCon); -- Calculate the next RCon
                     else
-                        calcPrevRcon(RCon);
+                        RCon <= prevRcon(RCon);
                     end if;
                 end if;
 
                 if reverse /= '1' then
-                    v_nextWordIdx := v_nextWordIdx + 1;
+                    v_wordIdxRemNK := v_wordIdxRemNK + 1 when v_wordIdxRemNK /= AES_NK-1 
+                        else to_unsigned(0, wordidx_t'LENGTH); 
                 end if;
            end loop;
 
@@ -249,7 +274,6 @@ if rising_edge(Clock) then
     
     -- TODO for debug; remove eventually
     W <= v_W;
-    nextWordIdx  <= v_nextWordIdx;
 end if;
 end process;
 
