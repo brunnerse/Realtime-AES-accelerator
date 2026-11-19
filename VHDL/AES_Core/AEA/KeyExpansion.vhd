@@ -141,9 +141,6 @@ end function;
 
 
 
--- The Index of the key that is being calculated in this cycle
-signal RCon : rcon_t;
-
 signal finalRcon : rcon_t;
 signal finalWords : words_t;
 
@@ -182,6 +179,7 @@ process (Clock)
     -- v_wordIdxRemNK equals index of next word to calculate module Nk.
     -- for reverse, it decrements 
     variable v_wordIdxRemNK : wordidx_t; -- Range is 0 to 7 as max NK is 8 -> 3 bits
+    variable v_Rcon : rcon_t;
 
 begin
 if rising_edge(Clock) then
@@ -205,7 +203,7 @@ if rising_edge(Clock) then
                 end loop;
 
 
-                RCon <= x"01"; 
+                v_RCon := x"01"; 
 
                 -- Set finalWords and finalRcon to don't care to show that they are not valid anymore
                 finalWords <= (others => (others => '-'));
@@ -214,7 +212,7 @@ if rising_edge(Clock) then
             else
                 -- This assumes that before, a non-reversed keyexpansion ran until its last round 
                 v_W := finalWords;
-                RCon <= finalRcon; 
+                v_RCon := finalRcon; 
 
             end if;
 
@@ -230,30 +228,29 @@ if rising_edge(Clock) then
                 if reverse = '1' then
                     v_wordIdxRemNK := v_wordIdxRemNK - 1 when v_wordIdxRemNK /= 0 
                         else resize(aes_nk-1, wordidx_t'LENGTH); 
+                    -- Check if we used the RCon constant 
+                    if v_wordIdxRemNK = 0 then
+                        v_RCon := prevRCon(v_RCon);
+                    end if;
                 end if;
 
                 if reverse /= '1' then
                     -- Calculate one word, then shift them all
                     updateWords(v_W, 
-                        nextWord(v_W, RCon, '0', v_wordIdxRemNK, AES_NK));
+                        nextWord(v_W, v_RCon, '0', v_wordIdxRemNK, AES_NK));
                 else
                     -- Calculate one word, then shift them all
                     updateWordsInv(v_W, 
-                        nextWord(v_W, RCon, '1', v_wordIdxRemNK, AES_NK));
+                        nextWord(v_W, v_RCon, '1', v_wordIdxRemNK, AES_NK));
                 end if;
 
-                -- Check if we used the RCon constant 
-                if v_wordIdxRemNK = 0 then
-
-                    if reverse /= '1' then
-                        finalRcon <= RCon; -- Store the lastest used RCon in finalRCon
-                        RCon <= nextRcon(RCon); -- Calculate the next RCon
-                    else
-                        RCon <= prevRcon(RCon);
-                    end if;
-                end if;
 
                 if reverse /= '1' then
+                    -- For forward mode: Check if we used the RCon constant 
+                    if v_wordIdxRemNK = 0 then
+                        v_RCon := nextRcon(v_RCon); -- Calculate the next RCon
+                    end if;
+
                     v_wordIdxRemNK := v_wordIdxRemNK + 1 when v_wordIdxRemNK /= AES_NK-1 
                         else to_unsigned(0, wordidx_t'LENGTH); 
                 end if;
@@ -261,6 +258,7 @@ if rising_edge(Clock) then
 
             if reverse /= '1' then 
                 -- Store the most recently calculated W as finalW 
+                finalRcon <= v_RCon; -- Store the lastest used RCon in finalRCon
                 finalWords <= v_W;
             end if;
         end if;
