@@ -11,6 +11,11 @@ use IEEE.NUMERIC_STD.ALL;
 entity KeyExpansion is
     Generic (
         CYCLES_PER_KEY : natural range 1 to 4 := 2
+
+        -- if keysize is fixed, the keysize input is ignored
+--        KEYSIZE_FIXED : boolean := false;
+--        DEFAULT_KEYSIZE : mode_t := KEYSIZE_DEFAULT
+
     );
     Port (  userKey : in key_t; 
             keysize : in mode_t := KEYSIZE_DEFAULT;
@@ -37,10 +42,6 @@ subtype word_t is STD_LOGIC_VECTOR(31 downto 0);
 type words_t is array(0 to AES_MAX_NK-1) of word_t; 
 
 
-
-
-
-
 type nk_array_t is array(0 to 2) of nk_t;
 constant AES_NK_SEL : nk_array_t := (     
     to_integer(unsigned(KEYSIZE_128)) => to_unsigned(128/32, nk_t'LENGTH),
@@ -49,7 +50,7 @@ constant AES_NK_SEL : nk_array_t := (
 );
 
 
-constant AES_NK : nk_t := AES_NK_SEL(to_integer(unsigned(KEYSIZE_DEFAULT)));
+signal aes_nk : nk_t := AES_NK_SEL(to_integer(unsigned(KEYSIZE_DEFAULT)));
 
 
 
@@ -98,7 +99,7 @@ begin
         W(i) := W(i+1);   
     end loop;
 
-    W(to_integer(AES_NK)-1) := newWord;  
+    W(to_integer(aes_nk)-1) := newWord;  
 end procedure;
 
 procedure updateWordsInv(variable W : inout words_t; newWord : in word_t) is
@@ -144,8 +145,6 @@ end function;
 signal finalRcon : rcon_t;
 signal finalWords : words_t;
 
-signal W : words_t;
-
 signal update_ctr : unsigned(log2(CYCLES_PER_KEY)-1 downto 0);
 
 
@@ -161,8 +160,7 @@ gen_fixed: if not AES_KEYSIZE_FIXED generate
     begin
     if rising_edge(Clock) then
         if init = '1' then
---            aes_nk <= AES_NK_SEL(to_integer(unsigned(keysize))); 
-            null;
+            aes_nk <= AES_NK_SEL(to_integer(unsigned(keysize))); 
         end if;
     end if;
     end process;
@@ -194,14 +192,13 @@ if rising_edge(Clock) then
         -- TODO test different init scheme 
         if init = '1' then
 
-            v_wordIdxRemNK := to_unsigned(0, wordidx_t'LENGTH);
             update_ctr <= to_unsigned(0, update_ctr'LENGTH);
+            v_wordIdxRemNK := to_unsigned(0, wordidx_t'LENGTH);
 
             if reverse /= '1' then
                 for i in 0 to AES_MAX_NK-1 loop
                     v_W(i) := userKey(userKey'HIGH-32*i downto userKey'HIGH-31-32*i); 
                 end loop;
-
 
                 v_RCon := x"01"; 
 
@@ -228,7 +225,9 @@ if rising_edge(Clock) then
                 if reverse = '1' then
                     v_wordIdxRemNK := v_wordIdxRemNK - 1 when v_wordIdxRemNK /= 0 
                         else resize(aes_nk-1, wordidx_t'LENGTH); 
-                    -- Check if we used the RCon constant 
+
+                    -- Check if we use the RCon constant in this iteration
+                    -- and update it before calculating the previous word 
                     if v_wordIdxRemNK = 0 then
                         v_RCon := prevRCon(v_RCon);
                     end if;
@@ -237,11 +236,11 @@ if rising_edge(Clock) then
                 if reverse /= '1' then
                     -- Calculate one word, then shift them all
                     updateWords(v_W, 
-                        nextWord(v_W, v_RCon, '0', v_wordIdxRemNK, AES_NK));
+                        nextWord(v_W, v_RCon, '0', v_wordIdxRemNK, aes_nk));
                 else
                     -- Calculate one word, then shift them all
                     updateWordsInv(v_W, 
-                        nextWord(v_W, v_RCon, '1', v_wordIdxRemNK, AES_NK));
+                        nextWord(v_W, v_RCon, '1', v_wordIdxRemNK, aes_nk));
                 end if;
 
 
@@ -251,10 +250,10 @@ if rising_edge(Clock) then
                         v_RCon := nextRcon(v_RCon); -- Calculate the next RCon
                     end if;
 
-                    v_wordIdxRemNK := v_wordIdxRemNK + 1 when v_wordIdxRemNK /= AES_NK-1 
+                    v_wordIdxRemNK := v_wordIdxRemNK + 1 when v_wordIdxRemNK /= aes_nk-1 
                         else to_unsigned(0, wordidx_t'LENGTH); 
                 end if;
-           end loop;
+            end loop;
 
             if reverse /= '1' then 
                 -- Store the most recently calculated W as finalW 
@@ -270,8 +269,6 @@ if rising_edge(Clock) then
         roundKey(roundKey'HIGH-32*i downto roundKey'HIGH-31-32*i) <= v_W(i);
     end loop;
     
-    -- TODO for debug; remove eventually
-    W <= v_W;
 end if;
 end process;
 

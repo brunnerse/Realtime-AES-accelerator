@@ -6,12 +6,14 @@ package common is
 ------------------------
 -- AEA definitions
 
--- TODO rather as generic of AES_Unit
-constant AES_KEYSIZE_FIXED : boolean := true;
 
 -- Allowed Keysizes are 128, 192 or 256 up to AES_MAX_KEYSIZE
 -- TODO rather as generic of AES_Unit (if possible)
 constant AES_MAX_KEYSIZE : integer := 128; 
+
+-- TODO rather as generic of AES_Unit
+-- If keysize is fixed, the AES Core only supports the size AES_MAX_KEYSIZE
+constant AES_KEYSIZE_FIXED : boolean := true;
 
 
 -- The official AES standard always uses a block size of 128
