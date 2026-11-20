@@ -92,24 +92,26 @@ end function;
 
 ----------
 -- Procedures to update Words by shifting in the next/previous word on the left/right 
-procedure updateWords(variable W : inout words_t; newWord : in word_t) is
+procedure shift_in_word(variable W : inout words_t; 
+    shift_right : in boolean; newWord : in word_t) is
 begin
+    if shift_right  then
+        -- Shift all words to the right, then insert new word on the left end
+        for i in AES_MAX_NK-1 downto 1 loop
+            W(i) := W(i-1);   
+        end loop;
 
-    for i in 0 to AES_MAX_NK-2 loop
-        W(i) := W(i+1);   
-    end loop;
+        W(0) := newWord;  
+    else
+        -- Shift all words to left, then insert new word on the right end
+        for i in 0 to AES_MAX_NK-2 loop
+            W(i) := W(i+1);   
+        end loop;
 
-    W(to_integer(aes_nk)-1) := newWord;  
+        W(to_integer(AES_NK)-1) := newWord;  
+    end if;
 end procedure;
 
-procedure updateWordsInv(variable W : inout words_t; newWord : in word_t) is
-begin
-    for i in AES_MAX_NK-1 downto 1 loop
-        W(i) := W(i-1);   
-    end loop;
-
-    W(0) := newWord;  
-end procedure;
 
 
 function nextRcon(RCon : rcon_t) return rcon_t is 
@@ -170,12 +172,9 @@ end generate;
 
 process (Clock)
 
-    variable v_W : words_t; 
-    -- v_nextWordIdx equals index of next word to calculate,
-    -- i.e. for reverse, it decrements (technically prevWordIdx)
+    variable v_W : words_t;
 
-    -- v_wordIdxRemNK equals index of next word to calculate module Nk.
-    -- for reverse, it decrements 
+    -- v_wordIdxRemNK equals index of next word to calculate modulo Nk.
     variable v_wordIdxRemNK : wordidx_t; -- Range is 0 to 7 as max NK is 8 -> 3 bits
     variable v_Rcon : rcon_t;
 
@@ -233,13 +232,12 @@ if rising_edge(Clock) then
                     end if;
                 end if;
 
+                -- Calculate one word, then shift the words left/right (depending on forward/reverse) and insert word in free spot 
                 if reverse /= '1' then
-                    -- Calculate one word, then shift them all
-                    updateWords(v_W, 
+                    shift_in_word(v_W, false, 
                         nextWord(v_W, v_RCon, '0', v_wordIdxRemNK, aes_nk));
                 else
-                    -- Calculate one word, then shift them all
-                    updateWordsInv(v_W, 
+                    shift_in_word(v_W, true, 
                         nextWord(v_W, v_RCon, '1', v_wordIdxRemNK, aes_nk));
                 end if;
 
