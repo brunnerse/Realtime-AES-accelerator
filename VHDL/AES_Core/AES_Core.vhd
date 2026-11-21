@@ -9,12 +9,18 @@ use work.addresses.ALL;
 
 
 entity AES_Core is
-    generic (
+    Generic (
+        -- Allowed Keysizes are 128, 192 or 256 
+        AES_KEYSIZE : natural := 128;
+        -- If the keysize is dynamic, the user can configure the keysize at runtime up to AES_KEYSIZE 
+        AES_KEYSIZE_DYNAMIC : boolean := false;
+
+    --
         ADDR_IV : integer := ADDR_IVR;
         ADDR_SUSP : integer := ADDR_SUSPR;
         ADDR_H  : integer := ADDR_HR
         );
-    Port ( Key : in key_t;
+    Port ( Key : in std_logic_vector(AES_KEYSIZE-1 downto 0);
            IV : in block_t;
            H  : in block_t;
            Susp : in block_t;
@@ -25,7 +31,7 @@ entity AES_Core is
            dOut : out block_t;
            EnI : in std_logic;
            EnO : out std_logic;
-           keysize : in mode_t := KEYSIZE_DEFAULT; 
+           keysize : in mode_t := keysize_to_mode(AES_KEYSIZE); 
            mode : in mode_t;
            chaining_mode : in mode_t; 
            GCMPhase : in mode_t; 
@@ -60,6 +66,10 @@ signal WrAddr_CBC, WrAddr_GCM : std_logic_vector(ADDR_REGISTER_BITS-1 downto 0);
 begin
 
 algorithm : entity work.AEA
+            generic map (
+                    AES_KEYSIZE => AES_KEYSIZE,
+                    AES_KEYSIZE_DYNAMIC => AES_KEYSIZE_DYNAMIC
+            )
             port map(dIn => dInAEA, dOut => dOutAEA, 
                      key => Key, keysize => keysize,
                      encrypt => encryptAEA, keyExpand => keyExpandAEA,

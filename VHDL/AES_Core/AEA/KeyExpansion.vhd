@@ -10,15 +10,15 @@ use IEEE.NUMERIC_STD.ALL;
 
 entity KeyExpansion is
     Generic (
+        AES_KEYSIZE : natural := 128;
+        AES_KEYSIZE_DYNAMIC : boolean := false;
+
         CYCLES_PER_KEY : natural range 1 to 4 := 2
 
-        -- if keysize is fixed, the keysize input is ignored
---        KEYSIZE_FIXED : boolean := false;
---        DEFAULT_KEYSIZE : mode_t := KEYSIZE_DEFAULT
-
     );
-    Port (  userKey : in key_t; 
-            keysize : in mode_t := KEYSIZE_DEFAULT;
+    Port (  
+            userKey : in std_logic_vector(AES_KEYSIZE-1 downto 0);
+            keysize : in mode_t := keysize_to_mode(AES_KEYSIZE); 
             init : in STD_LOGIC;
             reverse : in STD_LOGIC;
 
@@ -33,6 +33,7 @@ end entity;
 
 architecture RTL of KeyExpansion is
 
+constant AES_MAX_NK : natural := AES_KEYSIZE / 32;
     
 subtype nk_t is unsigned(3 downto 0); -- Values 4, 6, 8
 subtype wordidx_t is unsigned(2 downto 0);  -- Range 0 to 7 (since max mod NK = 8) 
@@ -40,7 +41,6 @@ subtype wordidx_t is unsigned(2 downto 0);  -- Range 0 to 7 (since max mod NK = 
 subtype rcon_t is STD_LOGIC_VECTOR(7 downto 0);
 subtype word_t is STD_LOGIC_VECTOR(31 downto 0);
 type words_t is array(0 to AES_MAX_NK-1) of word_t; 
-
 
 type nk_array_t is array(0 to 2) of nk_t;
 constant AES_NK_SEL : nk_array_t := (     
@@ -50,7 +50,7 @@ constant AES_NK_SEL : nk_array_t := (
 );
 
 
-signal aes_nk : nk_t := AES_NK_SEL(to_integer(unsigned(KEYSIZE_DEFAULT)));
+signal aes_nk : nk_t := AES_NK_SEL( to_integer(unsigned( keysize_to_mode(AES_KEYSIZE) )) );
 
 
 
@@ -108,7 +108,7 @@ begin
             W(i) := W(i+1);   
         end loop;
 
-        W(to_integer(AES_NK)-1) := newWord;  
+        W(to_integer(aes_nk)-1) := newWord;  
     end if;
 end procedure;
 
@@ -157,7 +157,7 @@ assert CYCLES_PER_KEY /= 3 severity failure;
 
 -- aes_nk is never changed if this process is not generated
 -- -> allows synthesis optimization due to constant NK 
-gen_fixed: if not AES_KEYSIZE_FIXED generate 
+gen_fixed: if AES_KEYSIZE_DYNAMIC generate 
     process (Clock)
     begin
     if rising_edge(Clock) then

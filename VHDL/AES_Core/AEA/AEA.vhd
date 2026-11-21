@@ -5,13 +5,16 @@ use work.common.ALL;
 
 entity AEA is
     Generic (
+        AES_KEYSIZE : natural := 128;
+        AES_KEYSIZE_DYNAMIC : boolean := false;
+
         CYCLES_PER_ROUNDKEY : natural range 1 to 2 := 2
     );
     Port ( 
        dIn : in block_t; 
        dOut : out block_t; 
-       key : in key_t; 
-       keysize : in mode_t := KEYSIZE_DEFAULT; 
+       key : in std_logic_vector(AES_KEYSIZE-1 downto 0);
+       keysize : in mode_t := keysize_to_mode(AES_KEYSIZE); 
        encrypt : in STD_LOGIC;
        -- for encrypt = 1, keyExpand=1 means just keyExpansion, for encrypt = 0, keyExpand=0 means no KeyExpansion
        keyExpand : in STD_LOGIC; 
@@ -33,7 +36,7 @@ constant AES_NR_SEL : nr_array_t := (           -- Number of rounds
     to_integer(unsigned(KEYSIZE_256)) => to_unsigned(14, round_t'LENGTH)
 );
 
-signal aes_nr : round_t := AES_NR_SEL(to_integer(unsigned(KEYSIZE_DEFAULT)));
+signal aes_nr : round_t := AES_NR_SEL( to_integer(unsigned( keysize_to_mode(AES_KEYSIZE) )) );    
 
 
 type state_t is (Idle, KeyExpansion, Rounds, PreARK);
@@ -71,7 +74,10 @@ begin
 
 
 keyExp : entity work.KeyExpansion
-            generic map (CYCLES_PER_KEY => CYCLES_PER_ROUNDKEY)
+            generic map (
+                AES_KEYSIZE => AES_KEYSIZE,
+                AES_KEYSIZE_DYNAMIC => AES_KEYSIZE_DYNAMIC,
+                CYCLES_PER_KEY => CYCLES_PER_ROUNDKEY)
             port map(userKey => key, init => keyexpInit, keysize => keysize, 
                 reverse => keyexpReverse, calcNextRoundKey => keyexpCalcNextKey,
                 roundKey => roundKey, 
@@ -102,9 +108,8 @@ MC : entity work.MixColumns
     
 --------------------------------
 
-gen_dynamic_nr: if not AES_KEYSIZE_FIXED generate
-    -- TODO better as register??
-    aes_nr <= AES_NR_SEL(to_integer(unsigned(keysize))); 
+gen_dynamic_nr: if AES_KEYSIZE_DYNAMIC generate
+    aes_nr <= AES_NR_SEL(to_integer(unsigned(keysize))) when rising_edge(Clock); 
 end generate;
 
 --------------------------------
@@ -163,7 +168,7 @@ dInARK <= dIn when state /= Rounds else dataState;
 EnARK <= EnI or subEn(EN_IDX_ARK);
 -- roundKey or UserKey depending on en-/decrypt and round
 keyARK <= roundKey when state = Rounds or encrypt = '0' else
-          key(key_t'length-1 downto key_t'length-block_t'length);
+          key(key'LENGTH-1 downto key'LENGTH-block_t'LENGTH);
 
 
 -- Do not update when EnO is set so datastate stays constant

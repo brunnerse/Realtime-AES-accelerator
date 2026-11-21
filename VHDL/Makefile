@@ -36,7 +36,7 @@ endif
 
 VHD_SOURCES := $(shell find . -name "*.vhd")
 # If we have some files we do not want to compile, we can filter them here
-VHD_SOURCES := $(filter-out ./hdl/pdlab/utilities/MixedModeClockManager.vhd some-other-file.vhd, $(VHD_SOURCES))
+VHD_SOURCES := $(filter-out deprecated/*, $(VHD_SOURCES))
 
 
 # ================

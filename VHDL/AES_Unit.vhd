@@ -11,10 +11,18 @@ use IEEE.NUMERIC_STD.ALL;
 
 entity AES_Unit is
   Generic (
+    -- Parameters of the AES
+	-- Allowed Keysizes are 128, 192 or 256 
+	AES_KEYSIZE : natural := 256;
+	-- If the keysize is dynamic, the user can configure the keysize at runtime up to AES_KEYSIZE 
+	AES_KEYSIZE_DYNAMIC : boolean := true;
+
+    -- Parameters of the ControlLogic Registers 
     LITTLE_ENDIAN : boolean := true; -- whether the AXI bus data signals use little endian byte order
     REG_KEY_WRITEONLY : boolean := true; -- whether the registers Key, IV, Susp and H are not allowed to be read for security 
     NO_REG_WRITE_WHEN_ENABLED : boolean := true; -- whether writing to a channel is only possible when the channel is not enabled 
     NUM_CHANNELS : integer range 1 to 256 := 8; -- the number of channels; the upper bound is equal to MAX_CHANNELS defined in common.vhd 
+
     -- Parameters of the AXI Slave Bus Interface S_AXI
     C_S_AXI_ID_WIDTH	: integer	:= 1;
     C_S_AXI_DATA_WIDTH	: integer	:= 32;
@@ -157,7 +165,7 @@ signal IWrEn, IRdEn, WrEnCore : std_logic;
 signal IWrStrb : std_logic_vector(3 downto 0);
 
 -- signals between ControlLogic and Core
-signal key : key_t;
+signal key : std_logic_vector(AES_KEYSIZE-1 downto 0);
 signal IV, DIN, DOUT, H, Susp : block_t;
 signal EnICore, EnOCore : std_logic;
 
@@ -300,6 +308,8 @@ i_AES_Interface : entity work.AES_Interface
     
 i_ControlLogic : entity work.ControlLogic
     generic map(
+        AES_KEYSIZE => AES_KEYSIZE,
+        AES_KEYSIZE_DYNAMIC => AES_KEYSIZE_DYNAMIC,
         LITTLE_ENDIAN => LITTLE_ENDIAN,
     	REG_KEY_WRITEONLY => REG_KEY_WRITEONLY, 
     	NO_REG_WRITE_WHEN_ENABLED => NO_REG_WRITE_WHEN_ENABLED, 
@@ -341,6 +351,8 @@ i_ControlLogic : entity work.ControlLogic
 
 i_Core : entity work.AES_Core
     generic map (
+		AES_KEYSIZE => AES_KEYSIZE,
+		AES_KEYSIZE_DYNAMIC => AES_KEYSIZE_DYNAMIC,
         ADDR_IV => ADDR_IVR,
         ADDR_SUSP => ADDR_SUSPR,
         ADDR_H => ADDR_HR)

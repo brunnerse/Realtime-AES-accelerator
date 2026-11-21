@@ -33,6 +33,9 @@ use ieee.std_logic_misc.or_reduce;
 
 entity ControlLogic is
   Generic (
+    AES_KEYSIZE : natural := 128;
+    AES_KEYSIZE_DYNAMIC : boolean := false;
+--
     LITTLE_ENDIAN : boolean := true;
     REG_KEY_WRITEONLY : boolean := true; -- whether the registers Key, IV, Susp and H are not allowed to be read for security 
     NO_REG_WRITE_WHEN_ENABLED : boolean := true; -- whether writing to a channel is only possible when the channel is not enabled 
@@ -63,7 +66,7 @@ entity ControlLogic is
     WrEn2 : in std_logic;
     WrAddr2 : in std_logic_vector(ADDR_REGISTER_BITS-1 downto 0);
     WrData2 : in block_t;
-    key : out key_t; 
+    key : out std_logic_vector(AES_KEYSIZE-1 downto 0);
     IV : out block_t; 
     H : out block_t; 
     Susp : out block_t; 
@@ -239,8 +242,8 @@ procedure UpdateCoreSignals(ch : channel_range) is
 begin
     key <= (others => '0'); -- for testing; TODO remove later
 
-    for i in 0 to key_t'LENGTH/32 - 1 loop
-        low_idx := key_t'LENGTH - (i+1)*32;
+    for i in 0 to AES_KEYSIZE/32 - 1 loop
+        low_idx := AES_KEYSIZE - (i+1)*32;
         key(low_idx+31 downto low_idx) <= mem(ch)(ADDR_KEYR/4 + i);
     end loop;
     for i in 0 to block_t'LENGTH/32-1 loop
@@ -319,7 +322,7 @@ end procedure;
                     GCMPhaseSignal <= configReg(CR_RANGE_GCMPHASE);
                     CCFIE <= configReg(CR_POS_CCFIE);
 
-                    if not AES_KEYSIZE_FIXED then
+                    if AES_KEYSIZE_DYNAMIC then
                         keysize <= configREG(CR_RANGE_KEYSIZE_SEL);
                     end if;
                     
