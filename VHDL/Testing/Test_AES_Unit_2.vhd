@@ -59,6 +59,8 @@ signal busy_1 : STD_LOGIC;
 signal RdData_Mem : STD_LOGIC_VECTOR(31 downto 0);
 
 
+
+
 subtype channel_range is integer range NUM_CHANNELS-1 downto 0;
 
 type channel_off_type is array(channel_range) of integer;
@@ -68,6 +70,8 @@ type channel_cr_type is array(channel_range) of std_logic_vector(31 downto 0);
 signal CHANNEL_CR : channel_cr_type;
 
 signal addrextended : std_logic_vector(31 downto 0);
+
+
 
 constant key : key_t := x"000102030405060708090a0b0c0d0e0f";
 constant plaintext1 : block_t := x"00102030011121310212223203132333";

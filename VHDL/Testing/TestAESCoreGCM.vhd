@@ -10,24 +10,26 @@ use IEEE.NUMERIC_STD.ALL;
 
 
 entity TestAESCoreGCM is
+    Generic (
+        AES_KEYSIZE : natural := 128;
+        AES_KEYSIZE_DYNAMIC : boolean := false
+    );
 --  Port ( );
 end entity;
 
 architecture Behavioral of TestAESCoreGCM is
 
+package TestData is new work.TestData_generic_pkg 
+    generic map( AES_KEYSIZE => AES_KEYSIZE );
 
-constant key1 : std_logic_vector(255 downto 0) := 
-    x"000102030405060708090a0b0c0d0e0f_00000000000000000000000000000000"; 
 
-constant plaintext1 : block_t := x"00102030011121310212223203132333";
-constant plaintext2 : block_t := x"000102030405060708090a0b0c0d0e0f";
-constant plaintext3 : block_t := x"affedeadbeefdadcabbeadbeec0cebad";
+use TestData.ALL;
 
-constant iv1 : block_t := x"f0e0d0c0b0a090807060504030201000";
+
 
 signal Clock, Resetn : std_logic;
 
-signal coreKey : key_t := key1(255 downto 256-key_t'LENGTH); 
+signal coreKey : std_logic_vector(AES_KEYSIZE-1 downto 0) := key1;
 signal coreDIn, coreIV, coreDOut, coreSusp, H : block_t;
 signal EnCoreI, EnCoreO : std_logic;
 
@@ -42,7 +44,10 @@ begin
 
 
 core: entity work.AES_Core
-    generic map(ADDR_IV => ADDR_IVR, ADDR_SUSP => ADDR_SUSPR, ADDR_H => ADDR_HR)
+    generic map(
+        AES_KEYSIZE => AES_KEYSIZE,
+        AES_KEYSIZE_DYNAMIC => AES_KEYSIZE_DYNAMIC,
+        ADDR_IV => ADDR_IVR, ADDR_SUSP => ADDR_SUSPR, ADDR_H => ADDR_HR)
     port map(Key => coreKey, IV => coreIV, H => H, Susp => coreSusp,
              WrEn => WrEn, WrAddr => WrAddr, WrData => WrData,
              dIn => coreDIn, dOut => coreDOut,
@@ -80,6 +85,8 @@ process
 
 begin
 
+report_key(coreKey, "XX");
+
 Resetn <= '0';
 EnCoreI <= '0'; 
 wait for 40  ns; 
@@ -108,7 +115,7 @@ startAndWaitForCompletion;
 coreDIn <= plaintext1; 
 startAndWaitForCompletion;
 -- third payload block
-coreDIn <= plaintext2; 
+coreDIn <= plaintext4; 
 startAndWaitForCompletion;
 
 -- enter final phase

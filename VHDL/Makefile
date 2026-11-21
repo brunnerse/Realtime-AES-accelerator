@@ -7,7 +7,7 @@
 
 # ================
 # Set the name of the top entity for the simulation here
-TOP_ENTITY ?= TestAEA
+TOP_ENTITY ?= TestAESCore
 STOP_TIME ?= 10us
 NO_WAVE_FILE ?= false
 # ================

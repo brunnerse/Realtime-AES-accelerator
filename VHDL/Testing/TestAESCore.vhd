@@ -30,10 +30,21 @@ use IEEE.NUMERIC_STD.ALL;
 
 
 entity TestAESCore is
+    Generic (
+        AES_KEYSIZE : natural := 128;
+        AES_KEYSIZE_DYNAMIC : boolean := false
+    );
 --  Port ( );
 end entity;
 
 architecture Behavioral of TestAESCore is
+
+
+package TestData is new work.TestData_generic_pkg 
+    generic map( AES_KEYSIZE => AES_KEYSIZE );
+
+
+use TestData.ALL;
 
 
 
@@ -42,23 +53,12 @@ signal mode : mode_t := MODE_ENCRYPTION;
 --signal mode : mode_t := MODE_KEYEXPANSION_AND_DECRYPTION;
 signal chaining_mode : mode_t := CHAINING_MODE_ECB;
 
-constant key1 : std_logic_vector(255 downto 0) := 
-    x"000102030405060708090a0b0c0d0e0f_00000000000000000000000000000000"; 
-
-constant key : key_t := key1(255 downto 256-key_t'LENGTH); 
-constant plaintext1 : block_t := x"00102030011121310212223203132333";
-constant plaintext2 : block_t := x"00010203101112132021222330313233";
--- x"000102030405060708090a0b0c0d0e0f";
-constant plaintext3 : block_t := x"affedeadbeefdadcabbeadbeec0cebad";
-
-constant iv1 : block_t := x"f0e0d0c0b0a090807060504030201000";
-
 
 signal Clock : std_logic := '1';
 signal Resetn : std_logic := '0';
 
 signal coreDIn, coreIV, IV, coreDOut, Susp, H : block_t;
-signal coreKey : key_t;
+signal coreKey : std_logic_vector(AES_KEYSIZE-1 downto 0) := key2;
 signal EnI, EnO : std_logic;
 
 signal WrEn : std_logic;
@@ -68,13 +68,18 @@ signal WrAddr  : std_logic_vector(ADDR_REGISTER_BITS-1 downto 0);
 
 begin
 
+-- TODO test what happens if I set EnI again during a running encryption (also with a different key)
 
 
 
 -- Set GCM signals H, Susp and GCMPhase to dummy values
 core: entity work.AES_Core
-    generic map(ADDR_IV => ADDR_IVR, ADDR_SUSP => ADDR_SUSPR, ADDR_H => ADDR_HR)
-    port map(Key => coreKey, keysize => KEYSIZE_DEFAULT,
+    generic map(
+        AES_KEYSIZE => AES_KEYSIZE,
+        AES_KEYSIZE_DYNAMIC => AES_KEYSIZE_DYNAMIC,
+        ADDR_IV => ADDR_IVR, ADDR_SUSP => ADDR_SUSPR, ADDR_H => ADDR_HR
+    )
+    port map(Key => coreKey, keysize => keysize_to_mode(AES_KEYSIZE),
             IV => coreIV, H => H, Susp => Susp,
             WrEn => WrEn, WrAddr => WrAddr, WrData => WrData,
             dIn => coreDIn, dOut => coreDOut,
@@ -103,14 +108,14 @@ process
         wait for 0 ns;
     end procedure;
 begin
-   report "Testing Chaining mode " & to_string(chaining_mode) & " for AES" & to_string(AES_MAX_KEYSIZE);
+   report "Testing Chaining mode " & to_string(chaining_mode) & " for AES" & to_string(AES_KEYSIZE);
+   report_key(coreKey, "XX");
 
     EnI <= '0'; 
     Resetn <= '0';
     wait for 50 ns; -- Wait until Resetn is over
     Resetn <= '1';
 
-    coreKey <= key;
     coreDIn <= plaintext1;
     coreIV <= IV;
 

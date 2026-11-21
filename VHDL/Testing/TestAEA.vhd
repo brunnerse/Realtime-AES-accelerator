@@ -17,11 +17,10 @@
 -- Additional Comments:
 -- 
 ----------------------------------------------------------------------------------
-use std.env.ALL;
+library IEEE;
 
-package test_pkg is
---    type test_case_t is (All_Cases, Encryption_Only);
 
+package test_cases is
     subtype case_t is bit_vector(0 to 6);
     constant ALL_CASES      : case_t := "1111111";
     constant CASE_NOT_SET   : case_t := "0000000"; 
@@ -35,25 +34,30 @@ package test_pkg is
 
     constant DEC_KEYEXP_x   : case_t := "0000010"; --  KeyExpansion solo, then decrypt 
     constant DEC_KEYEXP_y   : case_t := "0000001"; --  Decrypt with Keyexpansion
-
 end package;
 
 
 library IEEE;
+
+use std.env.ALL;
 use IEEE.STD_LOGIC_1164.ALL;
 use IEEE.NUMERIC_STD.ALL;
 use work.common.ALL;
-use work.test_pkg.ALL;
+use work.test_cases.ALL;
 
 entity TestAEA is
     Generic (
+        AES_KEYSIZE : natural := 256;
+        AES_KEYSIZE_DYNAMIC : boolean := true;
 --        g_TEST_CASES: case_t := ENCRYPT_y or DECRYPT_y_1 or KEYEXP_x or DEC_KEYEXP_x
 --        g_TEST_CASES: case_t := ENCRYPT_Y or DEC_KEYEXP_Y
         g_TEST_CASES: case_t := ALL_CASES
     );
+
 end entity;
 
 architecture Behavioral of TestAEA is
+
 
 function isTestCaseEnabled(case_val : case_t) return boolean is
 begin
@@ -65,32 +69,34 @@ end function;
 
 
 
-constant key1 : std_logic_vector(255 downto 0) := 
-    x"000102030405060708090a0b0c0d0e0f_101112131415161718191a1b1c1d1e1f"; 
-constant key2 : std_logic_vector(255 downto 0) := 
-    x"000102030405060708090a0b0c0d0e0f_00000000000000000000000000000000"; 
-constant key3 : std_logic_vector(255 downto 0) := 
-    (others => '0'); 
+package TestData is new work.TestData_generic_pkg 
+    generic map( AES_KEYSIZE => AES_KEYSIZE );
 
-constant plaintext1 : block_t := x"00010203_10111213_20212223_30313233";
-constant plaintext2 : block_t := x"00102030_01112131_02122232_03132333";
-constant plaintext3 : block_t := (others => '0');
+use TestData.ALL;
 
 
 signal Clock, Resetn : std_logic := '1';
 
 signal dIn, dOut: block_t;
-signal testKey : key_t;
 signal EnI, EnO : std_logic := '0';
+
+signal key : std_logic_vector(AES_KEYSIZE-1 downto 0) := key1;
+signal keysize : mode_t := keysize_to_mode(AES_KEYSIZE);
+
 signal encrypt : std_logic := '1';
 signal keyExpand : std_logic := '0';
 
-signal keysize : mode_t := KEYSIZE_128;
 
 begin
 
 
-aeaEnc : entity work.AEA port map (dIn => dIn, dOut => dOut, key => testKey, 
+aeaEnc : entity work.AEA 
+    generic map (
+        AES_KEYSIZE => AES_KEYSIZE,
+        AES_KEYSIZE_DYNAMIC => AES_KEYSIZE_DYNAMIC
+    )
+    port map (dIn => dIn, dOut => dOut, 
+        key => key, 
         encrypt => encrypt, 
         keyExpand => keyExpand, 
         keysize => keysize,
@@ -104,7 +110,8 @@ process
     begin
         EnI <= '1';
         wait for 0 ns;
-        report "Starting AEA (mode " & to_string(encrypt) & " " & to_string(keyExpand) & ") with dIn = " & to_hstring(to_bitvector(dIn));
+        report_key(key, keysize);
+        report "Starting AEA (mode " & to_string(not encrypt) & " " & to_string(keyExpand) & ") with dIn = " & to_hstring(to_bitvector(dIn));
         wait until rising_edge(Clock);
         EnI <= '0';
         wait until EnO = '1' and rising_edge(Clock);
@@ -122,13 +129,14 @@ begin
         Resetn <= '1';
     end if;
 
+
     EnI <= '0'; 
 
     if isTestCaseEnabled(ENCRYPT_x)
     then 
-        testKey <= key3(255 downto 256-testKey'length); 
+        key <= key3;
         encrypt <= '1'; keyExpand <= '0';
-        dIn <= plaintext1; 
+        dIn <= plaintext2; 
         startAndWaitForCompletion;
 
         ciphertext_x := dOut; 
@@ -138,9 +146,9 @@ begin
     if isTestCaseEnabled(ENCRYPT_y)
     then 
         wait for test_waittime; 
-        testKey <= key2(255 downto 256-testKey'length); 
+        key <= key2;
         encrypt <= '1'; keyExpand <= '0';
-        dIn <= plaintext2;
+        dIn <= plaintext1;
         startAndWaitForCompletion;
 
         ciphertext_y := dOut; 
@@ -172,7 +180,7 @@ begin
 
     if isTestCaseEnabled(KEYEXP_x)  -- Run key expansion 
     then
-        testKey <= key2(255 downto 256-testKey'length); 
+        key <= key2; 
         encrypt <= '1'; keyExpand <= '1';
         dIn <= (others => '-'); 
         startAndWaitForCompletion;
@@ -182,7 +190,7 @@ begin
 
     if isTestCaseEnabled(DEC_KEYEXP_x)  -- Decrypt after keyexpansion 
     then
-        testKey <= key2(255 downto 256-testKey'length); 
+        key <= key2;
         encrypt <= '0'; keyExpand <= '0';
         dIn <= ciphertext_y; 
         startAndWaitForCompletion;
@@ -197,7 +205,7 @@ begin
         wait until rising_edge(Clock);
         Resetn <= '1'; 
 
-        testKey <= key2(255 downto 256-testKey'length); 
+        key <= key2;
         dIn <= ciphertext_y;
         encrypt <= '0'; keyExpand <= '1'; -- Must set keyexpand=1 
         report "Decrypting with keyexpansion..."; 
@@ -211,7 +219,7 @@ begin
     test_waittime := 50 ns when test_waittime = 0 ns else 0 ns;
     
 
-    if not AES_KEYSIZE_FIXED then
+    if AES_KEYSIZE_DYNAMIC then
         -- repeat with different key size
         keysize <= std_logic_vector((unsigned(keysize) + 1) rem 3);
         wait for 0 ns;
