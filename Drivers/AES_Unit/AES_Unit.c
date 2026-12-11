@@ -56,35 +56,35 @@ int32_t AES_CfgInitialize(AES *InstancePtr, const AES_Config *ConfigPtr)
 }
 
 
-void AES_SetKey(AES *InstancePtr, uint32_t channel, char key[AES_KEY_SIZE])
+void AES_SetKey(AES *InstancePtr, uint32_t channel, const uint8_t key[AES_KEYSIZE])
 {
-   for (uint32_t i = 0; i < AES_KEY_SIZE; i+=4)
+   for (uint32_t i = 0; i < AES_KEYSIZE; i+=4)
         AES_Write(InstancePtr, channel, AES_KEYR_OFFSET+i, *(uint32_t*)(key+i));
 }
 
-void AES_SetIV(AES* InstancePtr, uint32_t channel, char IV[AES_BLOCK_SIZE])
+void AES_SetIV(AES* InstancePtr, uint32_t channel, const uint8_t IV[AES_BLOCKSIZE])
 {
-	for (uint32_t i = 0; i < AES_KEY_SIZE; i+=4)
+	for (uint32_t i = 0; i < AES_KEYSIZE; i+=4)
 		AES_Write(InstancePtr, channel, AES_IVR_OFFSET+i, *(uint32_t*)(IV+i));
 }
 
-void AES_SetIV_Ctr(AES* InstancePtr, uint32_t channel, char IV_Nonce[AES_BLOCK_SIZE-4], uint32_t IV_Ctr) 
+void AES_SetIV_Ctr(AES* InstancePtr, uint32_t channel, const uint8_t IV_Nonce[AES_BLOCKSIZE-4], uint32_t IV_Ctr) 
 {
-	for (uint32_t i = 0; i < AES_BLOCK_SIZE-4; i+=4)
+	for (uint32_t i = 0; i < AES_BLOCKSIZE-4; i+=4)
 		AES_Write(InstancePtr, channel, AES_IVR_OFFSET+i, *(uint32_t*)(IV_Nonce+i));
 
-	AES_Write(InstancePtr, channel, AES_IVR_OFFSET+AES_BLOCK_SIZE-4, IV_Ctr);
+	AES_Write(InstancePtr, channel, AES_IVR_OFFSET+AES_BLOCKSIZE-4, IV_Ctr);
 }
 
-void AES_SetSusp(AES* InstancePtr, uint32_t channel, char Susp[AES_BLOCK_SIZE])
+void AES_SetSusp(AES* InstancePtr, uint32_t channel, const uint8_t Susp[AES_BLOCKSIZE])
 {
-	for (uint32_t i = 0; i < AES_BLOCK_SIZE; i+=4)
+	for (uint32_t i = 0; i < AES_BLOCKSIZE; i+=4)
 		AES_Write(InstancePtr, channel, AES_SUSPR_OFFSET+i, *(uint32_t*)(Susp+i));
 }
 
-void AES_SetH(AES* InstancePtr, uint32_t channel, char H[AES_BLOCK_SIZE])
+void AES_SetH(AES* InstancePtr, uint32_t channel, const uint8_t H[AES_BLOCKSIZE])
 {
-	for (uint32_t i = 0; i < AES_BLOCK_SIZE; i+=4)
+	for (uint32_t i = 0; i < AES_BLOCKSIZE; i+=4)
 		AES_Write(InstancePtr, channel, AES_HR_OFFSET+i, *(uint32_t*)(H+i));
 }
 
@@ -112,7 +112,7 @@ void AES_Setup(AES* InstancePtr, uint32_t channel, Mode mode, ChainingMode chain
     setBits(&cr, (uint32_t)gcmPhase, GCM_PHASE_POS, GCM_PHASE_LEN);
 
 	// Set Keysize 
-	setBit(&cr, (uint32_t)keysize, KEYSIZE_SEL_POS, KEYSIZE_SEL_LEN);
+	setBits(&cr, (uint32_t)keysize, KEYSIZE_SEL_POS, KEYSIZE_SEL_LEN);
 
     // Set enabled
     setBits(&cr, enabled, EN_POS, EN_LEN);
@@ -196,28 +196,28 @@ void AES_startComputation(AES* InstancePtr, uint32_t channel)
  * @param InstancePtr 
  * @param outSusp 
  */
-void AES_GetSusp(AES* InstancePtr, uint32_t channel, char outSusp[AES_BLOCK_SIZE])
+void AES_GetSusp(AES* InstancePtr, uint32_t channel, const uint8_t outSusp[AES_BLOCKSIZE])
 {
-	for (uint32_t i = 0; i < AES_BLOCK_SIZE; i+=4)
+	for (uint32_t i = 0; i < AES_BLOCKSIZE; i+=4)
 		*(uint32_t*)(outSusp+i) = AES_Read(InstancePtr, channel, AES_SUSPR_OFFSET+i);
 }
 
-void AES_GetH(AES* InstancePtr, uint32_t channel, char outH[AES_BLOCK_SIZE])
+void AES_GetH(AES* InstancePtr, uint32_t channel, const uint8_t outH[AES_BLOCKSIZE])
 {
-	for (uint32_t i = 0; i < AES_BLOCK_SIZE; i+=4)
+	for (uint32_t i = 0; i < AES_BLOCKSIZE; i+=4)
 		*(uint32_t*)(outH+i) = AES_Read(InstancePtr, channel, AES_HR_OFFSET+i);
 }
 
 
-void AES_GetIV(AES* InstancePtr, uint32_t channel, char outIV[AES_BLOCK_SIZE])
+void AES_GetIV(AES* InstancePtr, uint32_t channel, uint8_t outIV[AES_BLOCKSIZE])
 {
-	for (uint32_t i = 0; i < AES_BLOCK_SIZE; i+=4)
+	for (uint32_t i = 0; i < AES_BLOCKSIZE; i+=4)
 		*(uint32_t*)(outIV+i) = AES_Read(InstancePtr, channel, AES_IVR_OFFSET+i);
 }
 
-void AES_GetKey(AES *InstancePtr, uint32_t channel, char outKey[AES_KEY_SIZE])
+void AES_GetKey(AES *InstancePtr, uint32_t channel, uint8_t outKey[AES_KEYSIZE])
 {
-   for (int i = 0; i < AES_KEY_SIZE; i+=4)
+   for (int i = 0; i < AES_KEYSIZE; i+=4)
         *(uint32_t*)(outKey+i) = AES_Read(InstancePtr, channel, AES_KEYR_OFFSET+i);
 }
 #endif
@@ -281,8 +281,8 @@ void AES_PerformKeyExpansion(AES *InstancePtr, uint32_t channel)
  * @param chmode   The chaining mode. Only ECB, CBC and CTR are supported
  * @param IV       The initialization vector. In ECB, it is ignored, in CTR mode, the last 4 bytes are ignored
 */
-void AES_startComputationMode(AES* InstancePtr, uint32_t channel, ChainingMode chmode, int encrypt, void* data, void* outData, uint32_t size,
-	 char IV[AES_BLOCK_SIZE], AES_CallbackFn callbackFn, void* callbackRef)
+void AES_startComputationMode(AES* InstancePtr, uint32_t channel, ChainingMode chmode, int encrypt, const void* data, void* outData, uint32_t size,
+	const uint8_t IV[AES_BLOCKSIZE], AES_CallbackFn callbackFn, void* callbackRef)
 {
 	AssertVoid(chmode != CHAINING_MODE_GCM);
 
@@ -303,7 +303,7 @@ void AES_startComputationMode(AES* InstancePtr, uint32_t channel, ChainingMode c
 }
 
 
-void AES_startComputationECB(AES* InstancePtr, uint32_t channel, int encrypt, void* data, void* outData, uint32_t size,
+void AES_startComputationECB(AES* InstancePtr, uint32_t channel, int encrypt, const void* data, void* outData, uint32_t size,
  	AES_CallbackFn callbackFn, void* callbackRef)
 {	
 	InstancePtr->CallbackFn[channel] = callbackFn;
@@ -314,8 +314,8 @@ void AES_startComputationECB(AES* InstancePtr, uint32_t channel, int encrypt, vo
 	AES_Setup(InstancePtr, channel, encrypt == 1 ? MODE_ENCRYPTION : MODE_DECRYPTION, CHAINING_MODE_ECB, 1, KEYSIZE_SEL_128, GCM_PHASE_INIT);
 }
 
-void AES_startComputationCBC(AES* InstancePtr, uint32_t channel, int encrypt, void* data, void* outData, uint32_t size,
-	 char IV[AES_BLOCK_SIZE], AES_CallbackFn callbackFn, void* callbackRef)
+void AES_startComputationCBC(AES* InstancePtr, uint32_t channel, int encrypt, const void* data, void* outData, uint32_t size,
+	const uint8_t IV[AES_BLOCKSIZE], AES_CallbackFn callbackFn, void* callbackRef)
 {
 	InstancePtr->CallbackFn[channel] = callbackFn;
 	InstancePtr->CallbackRef[channel] = callbackRef;
@@ -329,8 +329,8 @@ void AES_startComputationCBC(AES* InstancePtr, uint32_t channel, int encrypt, vo
 /*
  * Chaining mode CTR.  As encryption and decryption are the same operation, this function doesnt have an encrypt parameter
 */
-void AES_startComputationCTR(AES* InstancePtr, uint32_t channel, void* data, void* outData, uint32_t size,
-	 char IV[AES_BLOCK_SIZE-4], AES_CallbackFn callbackFn, void* callbackRef)
+void AES_startComputationCTR(AES* InstancePtr, uint32_t channel, const void* data, void* outData, uint32_t size,
+	const uint8_t IV[AES_BLOCKSIZE-4], AES_CallbackFn callbackFn, void* callbackRef)
 {
 	InstancePtr->CallbackFn[channel] = callbackFn;
 	InstancePtr->CallbackRef[channel] = callbackRef;
@@ -341,10 +341,10 @@ void AES_startComputationCTR(AES* InstancePtr, uint32_t channel, void* data, voi
 	AES_Setup(InstancePtr, channel, MODE_ENCRYPTION, CHAINING_MODE_CTR, 1, KEYSIZE_SEL_128, GCM_PHASE_INIT);
 }
 
-void AES_startComputationGCM(AES* InstancePtr, uint32_t channel, int encrypt, void* header, uint32_t headerLen,
-	 void* payload, void* outProcessedPayload, uint32_t payloadLen, char IV[12], AES_CallbackFn callbackFn, void* callbackRef)
+void AES_startComputationGCM(AES* InstancePtr, uint32_t channel, int encrypt, const void* header, uint32_t headerLen,
+	const void* payload, void* outProcessedPayload, uint32_t payloadLen, const uint8_t IV[12], AES_CallbackFn callbackFn, void* callbackRef)
 {
-	AES_SetIV_CTR(InstancePtr, channel, IV, MODE_GCM_IV_INIT);
+	AES_SetIV_Ctr(InstancePtr, channel, IV, MODE_GCM_IV_INIT);
 
 	// Start Init phase
 	AES_Setup(InstancePtr, channel, MODE_ENCRYPTION, CHAINING_MODE_GCM, 1, KEYSIZE_SEL_128, GCM_PHASE_INIT);
@@ -386,15 +386,15 @@ uint32_t prvEndianSwap32(uint32_t i) {
 	return x;
 }
 
-void AES_calculateTagGCM(AES* InstancePtr, uint32_t channel, uint32_t headerLen, uint32_t payloadLen, char outTag[AES_BLOCK_SIZE])
+void AES_calculateTagGCM(AES* InstancePtr, uint32_t channel, uint32_t headerLen, uint32_t payloadLen, uint8_t outTag[AES_BLOCKSIZE])
 {
 	AES_SetGCMPhase(InstancePtr, channel, GCM_PHASE_FINAL);
 	// Set the IV in the final round:  First 12 bytes are the Nonce, last 4 bytes are 0x000000001
 	// No need to write the Nonce again, as it is already there from the payload phase: Only need to write last word
-	AES_Write(InstancePtr, channel, AES_IVR_OFFSET+AES_BLOCK_SIZE-4, MODE_GCM_IV_FINAL);
+	AES_Write(InstancePtr, channel, AES_IVR_OFFSET+AES_BLOCKSIZE-4, MODE_GCM_IV_FINAL);
 
 	// Use headerLen (64 bit) ||  payloadLen(64 bit) as data block in final round
-	char finalData[AES_BLOCK_SIZE];
+	uint8_t finalData[AES_BLOCKSIZE];
 	*(uint32_t*)finalData = 0;
 	*(uint32_t*)(finalData+8) = 0;
 #if AES_BYTE_ORDER == LITTLE_ENDIAN
@@ -404,55 +404,45 @@ void AES_calculateTagGCM(AES* InstancePtr, uint32_t channel, uint32_t headerLen,
 	*(uint32_t*)(finalData+4) = headerLen*8;
 	*(uint32_t*)(finalData+12) = payloadLen*8;
 #endif
-	AES_SetDataParameters(InstancePtr, channel, finalData, outTag, AES_BLOCK_SIZE);
+	AES_SetDataParameters(InstancePtr, channel, finalData, outTag, AES_BLOCKSIZE);
 	AES_startComputation(InstancePtr, channel);
 	AES_waitUntilCompleted(InstancePtr, channel);
 }
 
 
-void AES_SetDataParameters(AES* InstancePtr, uint32_t channel, void* source, void* dest, uint32_t size)
+void AES_SetDataParameters(AES* InstancePtr, uint32_t channel, const void* source, const void* dest, uint32_t size)
 {
 	AES_Write(InstancePtr, channel, AES_DINR_ADDR_OFFSET, (uintptr_t)source);
 	AES_Write(InstancePtr, channel, AES_DOUTR_ADDR_OFFSET, (uintptr_t)dest);
 	AES_Write(InstancePtr, channel, AES_DATASIZE_OFFSET, size);
 }
 
-void AES_processDataECB(AES* InstancePtr, uint32_t channel, int encrypt, void* data, void* outData, uint32_t size)
+void AES_processDataECB(AES* InstancePtr, uint32_t channel, int encrypt, const void* data, void* outData, uint32_t size)
 {
 	AES_startComputationECB(InstancePtr, channel, encrypt, data, outData, size, NULL, NULL);
 	AES_waitUntilCompleted(InstancePtr, channel);
 }
 
-void AES_processDataCBC(AES* InstancePtr, uint32_t channel, int encrypt, void* data, void* outData, uint32_t size, char IV[AES_BLOCK_SIZE])
+void AES_processDataCBC(AES* InstancePtr, uint32_t channel, int encrypt, const void* data, void* outData, uint32_t size, const uint8_t IV[AES_BLOCKSIZE])
 {
 	AES_startComputationCBC(InstancePtr, channel, encrypt, data, outData, size, IV, NULL, NULL);
 	AES_waitUntilCompleted(InstancePtr, channel);
 }
 
-void AES_processDataCTR(AES* InstancePtr, uint32_t channel, void* data, void* outData, uint32_t size, char IV[AES_BLOCK_SIZE-4])
+void AES_processDataCTR(AES* InstancePtr, uint32_t channel, const void* data, void* outData, uint32_t size, const uint8_t IV[AES_BLOCKSIZE-4])
 {
 	AES_startComputationCTR(InstancePtr, channel, data, outData, size, IV, NULL, NULL);
 	AES_waitUntilCompleted(InstancePtr, channel); 
 }
 
-void AES_processDataGCM(AES* InstancePtr, uint32_t channel, int encrypt, void* header, uint32_t headerLen, 
-	void* payload, void* outProcessedPayload, uint32_t payloadLen, char IV[12], char outTag[AES_BLOCK_SIZE])
+void AES_processDataGCM(AES* InstancePtr, uint32_t channel, int encrypt, const void* header, uint32_t headerLen, 
+	void* payload, void* outProcessedPayload, uint32_t payloadLen, const uint8_t IV[12], uint8_t outTag[AES_BLOCKSIZE])
 {
 	AES_startComputationGCM(InstancePtr, channel, encrypt, header, headerLen, payload, outProcessedPayload, payloadLen, IV, NULL, NULL);
 	AES_waitUntilCompleted(InstancePtr, channel);
 	AES_calculateTagGCM(InstancePtr, channel, headerLen, payloadLen, outTag);
 }
 
-int AES_compareTags(char tag1[AES_BLOCK_SIZE], char tag2[AES_BLOCK_SIZE])
-{
-	for (uint32_t i = 0; i < AES_BLOCK_SIZE; i += 4)
-	{
-	    // Compare four bytes at once by casting to uint32_t
-		if (*(uint32_t*)(tag1+i) != *(uint32_t*)(tag2+i))
-			return -1;
-	}
-	return 0;
-}
 
 /**
  * @brief clears the CCF flag, which indicates that the computation has completed.

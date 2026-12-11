@@ -6,7 +6,7 @@
 
 /************************** Constant Definitions ***************************/
 #if AES_REG_KEY_WRITEONLY
-#define AES_SELFTEST_REGSET_LENGTH AES_KEYR0_OFFSET
+#define AES_SELFTEST_REGSET_LENGTH AES_KEYR_OFFSET
 #else
 #define AES_SELFTEST_REGSET_LENGTH AES_SR_OFFSET
 #endif
@@ -45,7 +45,7 @@ int32_t AES_Mem_SelfTest(void * baseaddr_p)
 	 * Write data to user logic BRAMs and read back
 	 */
 	printf("User logic memory test...\n\r");
-	printf("   - local memory address is 0x%08x\n\r", (uint32_t)baseaddr);
+	printf("   - local memory address is 0x%08lx\n\r", (uint32_t)baseaddr);
 	printf("   - write pattern to local BRAM and read back\n\r");
 	
 
@@ -66,7 +66,7 @@ int32_t AES_Mem_SelfTest(void * baseaddr_p)
 			Mem32Value = AES_mReadMemory(baseaddr + (channel<<AES_ADDR_REGISTER_BITS) + offset);
 			if ( Mem32Value != (0xDEADBEEF % offset  + (channel << 8)) )
 			{
-				printf("   - write/read memory failed on address 0x%08x\n\r",
+				printf("   - write/read memory failed on address 0x%08lx\n\r",
 								(uint32_t)(baseaddr + (channel<<AES_ADDR_REGISTER_BITS) + offset));
 				return 1;
 			}
