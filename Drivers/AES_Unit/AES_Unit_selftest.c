@@ -6,10 +6,14 @@
 
 /************************** Constant Definitions ***************************/
 #if AES_REG_KEY_WRITEONLY
+// Can only read registers below KEY
 #define AES_SELFTEST_REGSET_LENGTH AES_KEYR_OFFSET
 #else
 #define AES_SELFTEST_REGSET_LENGTH AES_SR_OFFSET
 #endif
+
+// Memory test write value. We make sure no to enable the unit if writing to a CR
+#define MEM_TEST_VAL(channel, offset) ( (0xAE000050 | (channel << 24) | (offset << 16)) & ~(1 << EN_POS))
 
 /************************** Function Definitions ***************************/
 /**
@@ -53,9 +57,9 @@ int32_t AES_Mem_SelfTest(void * baseaddr_p)
 	{
 		for (offset = 0; offset < AES_SELFTEST_REGSET_LENGTH; offset += 4)
 		{
-			// Careful not to accidentally enable the unit here while writing to CR
-			AES_mWriteMemory(baseaddr + (channel<<AES_ADDR_REGISTER_BITS) + offset,
-					(0xDEADBEEF % offset + (channel << 8)));
+
+			AES_mWriteMemory(baseaddr + (channel << AES_ADDR_REGISTER_BITS) + offset,
+				MEM_TEST_VAL(channel, offset));
 		}
 	}
 
@@ -64,7 +68,7 @@ int32_t AES_Mem_SelfTest(void * baseaddr_p)
 		for (offset = 0; offset < AES_SELFTEST_REGSET_LENGTH; offset += 4)
 		{
 			Mem32Value = AES_mReadMemory(baseaddr + (channel<<AES_ADDR_REGISTER_BITS) + offset);
-			if ( Mem32Value != (0xDEADBEEF % offset  + (channel << 8)) )
+			if ( Mem32Value != MEM_TEST_VAL(channel, offset) ) 
 			{
 				printf("   - write/read memory failed on address 0x%08lx\n\r",
 								(uint32_t)(baseaddr + (channel<<AES_ADDR_REGISTER_BITS) + offset));

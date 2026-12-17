@@ -11,15 +11,18 @@ extern "C" {
 #include <string.h> // For memcmp
 
 /**************************** Type Definitions *****************************/
+
+//TODO comment about changing settings
 #define AES_KEYSIZE_BITS 256 
+#define AES_BYTE_ORDER LITTLE_ENDIAN
+#define AES_REG_KEY_WRITEONLY 1
+#define AES_NUM_CHANNELS 8
+
+
 
 
 #define AES_BLOCKSIZE 16
 #define AES_KEYSIZE  (AES_KEYSIZE_BITS/8) 
-
-#define AES_BYTE_ORDER LITTLE_ENDIAN
-#define AES_REG_KEY_WRITEONLY 1
-#define AES_NUM_CHANNELS 15
 
 #define AES_ADDR_REGISTER_BITS 7
 #define AES_MAX_PRIORITY (AES_NUM_CHANNELS-1)

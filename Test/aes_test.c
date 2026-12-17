@@ -381,8 +381,10 @@ int main()
     memcpy(testData+AES_BLOCKSIZE, plaintext1, AES_BLOCKSIZE);
     memcpy(testData+2*AES_BLOCKSIZE, plaintext2, AES_BLOCKSIZE);
 
+    // TODO have these point to valid arrays instead
     uint8_t *baseAddr = (uint8_t*)0x1100000;
     uint8_t * baseAddrCiphertext = (uint8_t*)0x1500000;
+     
     for (unsigned channel = 0; channel < 2; channel++)
     {
         printf("\r\nCHANNEL %u\r\n", channel);

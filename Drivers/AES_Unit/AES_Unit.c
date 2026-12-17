@@ -21,13 +21,13 @@
 /**************************   Private variables **********************/
 // Parameter file that should contain the constants in the config;
 // Comment it out if it does not exist
-//#include "xparameters.h"
+#include "xparameters.h"
 
 AES_Config config =
 {
-	0, // if this constant is not automatically generated, set it manually (e.g. to 0)
-	0xA0000000, // set this constant to the base address of the AES Unit in your design
-	AES_NUM_CHANNELS
+	.DeviceId = 0, // if this constant is not automatically generated, set it manually (e.g. to 0)
+	.BaseAddress = XPAR_AES_UNIT_0_BASEADDR, // base address from xparameters.h; set manually if xparameters.h does not exist
+	.NumChannels = AES_NUM_CHANNELS
 };
 
 /*************************** Private Function declarations **********************/
