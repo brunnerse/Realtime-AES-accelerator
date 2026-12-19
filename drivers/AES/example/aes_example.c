@@ -11,7 +11,7 @@
 #include "test_data.h"
 
 
-#define SETUP_INTERRUPT_SYSTEM
+#define SETUP_INTERRUPT_SYSTEM 1
 
 #define TEST_ECB
 #define TEST_SIZE
@@ -83,7 +83,7 @@ int main()
     s32 status;
     AES aes;
 
-#ifdef SETUP_INTERRUPT_SYSTEM
+#if SETUP_INTERRUPT_SYSTEM
     // Initialize exceptions and the Interrupt Controller on the ARM processor
     printf("Enabling exceptions..\n\r");
     XScuGic IntCtrl;

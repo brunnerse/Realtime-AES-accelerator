@@ -219,7 +219,8 @@ void AES_IntrHandler(void *HandlerRef);
  * @note    Self test may fail if data memory and device are not on the same bus.
  *
  */
-int32_t AES_Mem_SelfTest(void * baseaddr_p);
+// TODO replace with AES_SelfTest() ?
+int AES_Mem_SelfTest(void * baseaddr_p);
 
 
 #ifdef __cplusplus
