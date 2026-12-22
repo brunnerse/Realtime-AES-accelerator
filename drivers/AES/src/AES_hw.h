@@ -1,12 +1,14 @@
-#ifndef AES_UNIT_HW_H
-#define AES_UNIT_HW_H
+#ifndef AES_HW_H
+#define AES_HW_H
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-#include "AES_Unit.h"
+#include "AES.h"
 
+
+#define AES_ADDR_REGISTER_BITS 7
 
 // Address offset definitions
 #define AES_CR_OFFSET 0x00
@@ -69,8 +71,39 @@ extern "C" {
 #define SR_RDERR_LEN 8
 
 
+// Writing and Reading for the specific microcontroller
+/**
+ *
+ * Write/Read 32 bit value to/from AES_UNIT user logic memory (BRAM).
+ *
+ * @param   Address is the memory address of the AES device.
+ * @param   Data is the value written to user logic memory.
+ *
+ * @return  The data from the user logic memory.
+ *
+ * @note
+ * C-style signature:
+ * 	void AES_mWriteMemory(uint32_t Address, uint32_t Data)
+ * 	uint32_t AES_mReadMemory(uint32_t Address)
+ *
+ */
+#include "xil_io.h" // Comment out if file not found
+#ifdef XIL_IO_H
+#define AES_WriteReg(BaseAddress, RegOffset, Data) \
+    Xil_Out32((BaseAddress) + (RegOffset), (Data))
+#define AES_ReadReg(BaseAddress, RegOffset) \
+    Xil_In32((BaseAddress) + (RegOffset), (Data))
+#else
+// Alternative implementation of write and read functions if xil_io is not available
+#define AES_WriteReg(BaseAddress, RegOffset, Data) \
+    (*(volatile uint32_t*)((BaseAddress) + (RegOffset)) = (Data))
+#define AES_ReadReg(BaseAddress, RegOffset) \
+    (*(volatile uint32_t*)((BaseAddress) + (RegOffset))) 
+#endif
+
+
 #ifdef __cplusplus
 }
 #endif
 
-#endif // AES_UNIT_HW_H
+#endif // AES_HW_H

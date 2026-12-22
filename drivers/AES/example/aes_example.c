@@ -5,45 +5,26 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "AES_Unit_hw.h"
-#include "AES_Unit.h"
+#include "AES_hw.h" 
+#include "AES.h"
 
 #include "test_data.h"
 
 
-#define SETUP_INTERRUPT_SYSTEM 1
+// TODO performance counter to determine response time
 
-#define TEST_ECB
-#define TEST_SIZE
-#define TEST_MODI
-#define TEST_GCM
+// Configure which tests to run
+#define TEST_CHANNELS   1 
+#define TEST_SIZE       1
+#define TEST_MODI       1
+#define TEST_GCM        1
 
 #define MIN(x, y) (((x) < (y)) ? (x) : (y))
-
-volatile u32 interruptEvent = 0;
-
-
-
-void onInterrupt(void* number)
-{
-    printf("=> Interrupt called for channel %u!\n\r", (UINTPTR)number);
-    interruptEvent += 1;
-}
-
-void waitForInterrupt()
-{
-    while (interruptEvent == 0)
-        ;
-    // Reset interruptCount
-    interruptEvent = 0;
-    printf("=>      Returning after interrupt...");
-}
-
-
 
 
 
 int passedAllTests = 1;
+
 const char* isMemEqualStr(const uint8_t* block1, const uint8_t* block2, const u32 size)
 {
     if (memcmp(block1, block2, size) == 0) {
@@ -74,78 +55,33 @@ uint8_t IV[AES_BLOCKSIZE] = {0xf0, 0xe0, 0xd0, 0xc0, 0xb0, 0xa0, 0x90, 0x80, 0x7
 
 int main()
 {
-
     // Disable data cache so TODO
     Xil_DCacheDisable();
 
     printf("Running AES_Unit test file %s\n\r", __FILE__);
 
     s32 status;
-    AES aes;
-
-#if SETUP_INTERRUPT_SYSTEM
-    // Initialize exceptions and the Interrupt Controller on the ARM processor
-    printf("Enabling exceptions..\n\r");
-    XScuGic IntCtrl;
-
-    Xil_ExceptionInit();
-    Xil_ExceptionRegisterHandler(XIL_EXCEPTION_ID_IRQ_INT,
-                (Xil_ExceptionHandler)XScuGic_InterruptHandler,
-                &IntCtrl);
-    Xil_ExceptionEnable();
-
-
-    XScuGic_Config* IntcConfig = XScuGic_LookupConfig(XPAR_SCUGIC_SINGLE_DEVICE_ID);
-    if (NULL == IntcConfig) {
-        return XST_FAILURE;
-    }
-
-    status = XScuGic_CfgInitialize(&IntCtrl, IntcConfig,
-                    IntcConfig->CpuBaseAddress);
-    if (status != XST_SUCCESS) {
-        return XST_FAILURE;
-    }
-
-    u32 IntrId =  XPS_FPGA0_INT_ID;
-    XScuGic_SetPriorityTriggerType(&IntCtrl, IntrId, 0xA0, 0x1);
-    status = XScuGic_Connect(&IntCtrl, IntrId, (Xil_InterruptHandler)AES_IntrHandler,
-                    &aes);
-    if (status != XST_SUCCESS) {
-        return status;
-    }
-    XScuGic_Enable(&IntCtrl, IntrId);
-
-#endif
-
 
     // Set up the AES unit
-
     AES_Config *aesConfigPtr = AES_LookupConfig(0);
     status = AES_CfgInitialize(&aes, aesConfigPtr);
     Xil_AssertNonvoid(status == XST_SUCCESS);
-    status = AES_Mem_SelfTest((void*)(aes.BaseAddress));
+
+    status = AES_SelfTest(&aes);
     Xil_AssertNonvoid(status == XST_SUCCESS);
 
-#ifdef SETUP_INTERRUPT_SYSTEM
-    printf("\n====== Testing Interrupt enable/disable =====\r\n");
-    printf("Starting Encryption with Interrupt enabled...\r\n");
-    AES_SetInterruptEnabled(&aes, 0, 1);
-    AES_startComputationECB(&aes, 0, 1, plaintext1, buffer, AES_BLOCKSIZE, onInterrupt, (void*)0);
-    AES_waitUntilCompleted(&aes, 0);
-    printf("Starting KeyExpansion with Interrupt disabled...\r\n");
-    AES_SetInterruptEnabled(&aes, 0, 0);
-    AES_PerformKeyExpansion(&aes, 0);
-    AES_waitUntilCompleted(&aes, 0);
-    printf("Starting KeyExpansion with Interrupt enabled...\r\n");
-    AES_SetInterruptEnabled(&aes, 0, 1);
-    aes.CallbackFn[0] = onInterrupt;
-    aes.CallbackRef[0] = (void*)1337;
-    AES_PerformKeyExpansion(&aes, 0);
-    AES_waitUntilCompleted(&aes, 0);
+
+    AES_SetKey(&aes, channel, key);
+#if !AES_REG_KEY_WRITEONLY
+    char readKey[BLOCK_SIZE];
+    AES_GetKey(&aes, channel, readKey);
 #endif
 
+#if TEST_CHANNELS
 
-#ifdef TEST_ECB
+    AES_Channel aes_ch[AES_NUM_CHANNELS];
+
+
     // Test simple ECB encryption for each channel
     printf("\n====== Testing simple ECB encryption for each channel =====\r\n");
     printf("Plaintext:\r\n");
@@ -188,7 +124,7 @@ int main()
         printf("[TEST] Channel %u successful:  %s\n\r", channel, isMemEqualStr(plaintext1, buffer, AES_BLOCKSIZE));
     }
 #endif
-#ifdef TEST_SIZE
+#if TEST_SIZE
     // Test with different sizes
     unsigned channel = AES_NUM_CHANNELS - 1; // use last channel
     ChainingMode chmode = CHAINING_MODE_CBC;
@@ -227,7 +163,7 @@ int main()
     }
 #endif
 
-#ifdef TEST_MODI
+#if TEST_MODI
 
 { // Encapsulate in block for variable scope
     printf("\n====== Configuring channels for different modi tests  =====\r\n");
@@ -322,6 +258,7 @@ int main()
     {
         AES_waitUntilCompleted(&aes, channel);
         printf("Channel %d finished encryption:\n\r", channel);
+        //TODO why min??
         printHex(ciphertextAddr[channel], MIN(size[channel], AES_BLOCKSIZE*3));
 
         // Setup in-place decryption
@@ -365,7 +302,7 @@ int main()
 #endif
 
 
-#ifdef TEST_GCM
+#if TEST_GCM
     printf("\n================== GCM =====================\n\r");
 
     const u32 headerLen = AES_BLOCKSIZE*2;

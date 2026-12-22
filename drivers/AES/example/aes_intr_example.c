@@ -2,11 +2,14 @@
 #include "xscugic.h"
 #include "xil_assert.h"
 
+#include "xparameters.h"
+
 #include <stdio.h>
 #include <string.h>
 
 
-#include "AES_Unit.h"
+#include "AES.h"
+#include "test_data.h"
 
 
 volatile u32 interruptEvent = 0;
@@ -14,47 +17,36 @@ volatile u32 interruptEvent = 0;
 
 void onInterrupt(void *data)
 {
+	// TODO solve data better
 	printf("\nInterrupt called (data %p)\n\r", data);
 	interruptEvent += 1;
 }
 
 void waitForInterrupt()
 {
+	// TODO what is up with this counter??
 	while (interruptEvent == 0)
 		;
 	// Reset interruptCount
 	interruptEvent = 0;
-	printf("\n Returning after interrupt...\n");
-}
-
-
-void hexToString(char *array, int len, char* outStr)
-{
-    for (int i = 0; i < len; i++)
-            sprintf(outStr+i*3, "%02x ", array[i]);
-}
-
-void hexToStdOut(char* array, int len)
-{
-	printf("\t");
-    for (int i = 0; i < len; i++)
-    {
-            printf("%02x ", array[i]);
-            if ((i+1) % BLOCK_SIZE == 0)
-            	printf("\n\r\t");
-    }
-    printf("\n\r");
+	printf("\n=>       Returning after interrupt...\n");
 }
 
 int main(int argc, char *argv[])
 {
+
+    // Disable data cache so TODO
+    Xil_DCacheDisable();
+
     s32 status;
     printf("Running AES_Unit test file %s\n\r", __FILE__);
 
 	// Set up the AES unit
 	AES aes;
-    AES_Config *aesConfigPtr = AES_LookupConfig(0);
-    status = AES_CfgInitialize(&aes, aesConfigPtr);
+	status = AES_Initialize(&aes, XPAR_AES_UNIT_0_BASEADDR);
+
+    Xil_AssertNonvoid( XST_SUCCESS == AES_SelfTest(&aes) );
+    Xil_AssertNonvoid(status == XST_SUCCESS);
 
 	// Initialize exceptions and the Interrupt Controller on the ARM processor
     printf("Enabling exceptions..\n\r");
@@ -85,16 +77,34 @@ int main(int argc, char *argv[])
 
     u32 channel = 0;
 
-    status = AES_Mem_SelfTest((void*)(aes.BaseAddress));
+    status = AES_SelfTest((void*)(aes.BaseAddress));
 
     AES_SetInterruptEnabled(&aes, channel, 1);
 	AES_SetInterruptCallback(&aes, channel, onInterrupt, (void*)(UINTPTR)channel);
 
 
 
-    char plaintext[BLOCK_SIZE] = {0x00, 0x10, 0x20, 0x30, 0x01, 0x11, 0x21, 0x31, 0x02, 0x12, 0x22, 0x32, 0x03, 0x13, 0x23, 0x33 };
-    char key[BLOCK_SIZE] =  {0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f };
+    char plaintext[AES_BLOCKSIZE]; memcpy(plaintext, plaintext1, AES_BLOCKSIZE); 
+    char key[AES_KEYSIZE]; memcpy(key, key1, AES_KEYSIZE); 
 
+
+    printf("\n====== Testing Interrupt enable/disable =====\r\n");
+    printf("Starting Encryption with Interrupt enabled...\r\n");
+    AES_SetInterruptEnabled(&aes, 0, 1);
+    AES_startComputationECB(&aes, 0, 1, plaintext1, buffer, AES_BLOCKSIZE, onInterrupt, (void*)0);
+    AES_waitUntilCompleted(&aes, 0);
+    printf("Starting KeyExpansion with Interrupt disabled...\r\n");
+    AES_SetInterruptEnabled(&aes, 0, 0);
+    AES_PerformKeyExpansion(&aes, 0);
+    AES_waitUntilCompleted(&aes, 0);
+    printf("Starting KeyExpansion with Interrupt enabled...\r\n");
+    AES_SetInterruptEnabled(&aes, 0, 1);
+    aes.CallbackFn[0] = onInterrupt;
+    aes.CallbackRef[0] = (void*)1337;
+    AES_PerformKeyExpansion(&aes, 0);
+    AES_waitUntilCompleted(&aes, 0);
+
+	printf("\n\n");
 
 
     AES_SetKey(&aes, channel, key);
@@ -104,120 +114,54 @@ int main(int argc, char *argv[])
 #endif
 
 
-	AES_SetDataParameters(&aes, channel, (char*)0x7aa00010, (char*)0x7aa00020, 16);
-	AES_startComputation(&aes, channel);
-    AES_waitUntilCompleted(&aes, channel);
+    // Test simple ECB encryption for each channel
+    printf("\n====== Testing simple ECB encryption for each channel =====\r\n");
+    printf("Plaintext:\r\n");
+    printHex(plaintext1, AES_BLOCKSIZE);
 
-	AES_SetDataParameters(&aes, channel, (char*)0x7aa00000, (char*)0x7aa00030, 32);
-	AES_startComputation(&aes, channel);
-    AES_waitUntilCompleted(&aes, channel);
+    for (unsigned channel = 0; channel < AES_NUM_CHANNELS; channel++)
+    {
+        printf("Channel %u:\r\n", channel);
 
-    // Try it with fresh addresses
-    char* const plaintext_custom =  (char*)0x100000;
-    char* const ciphertext_custom = (char*)0x110000;
+        uint8_t keyC[AES_KEYSIZE];
+        memcpy(keyC, key1, AES_KEYSIZE);
+        keyC[0] = channel;
 
-    for (char* addr = plaintext_custom; addr < plaintext_custom + BLOCK_SIZE*10; addr += BLOCK_SIZE)
-    	memcpy(addr, plaintext, BLOCK_SIZE);
+        AES_SetKey(&aes, channel, keyC);
 
+        AES_SetInterruptEnabled(&aes, channel, 1);
 
-    AES_SetDataParameters(&aes, channel, plaintext_custom, ciphertext_custom, BLOCK_SIZE);
-    AES_startComputation(&aes, channel);
-    AES_waitUntilCompleted(&aes, channel);
+		// TODO measure time, longer data block 
 
-    AES_SetDataParameters(&aes, channel, plaintext_custom, ciphertext_custom, BLOCK_SIZE*3);
-	AES_startComputation(&aes, channel);
-	AES_waitUntilCompleted(&aes, channel);
+        AES_startComputationECB(&aes, channel, 1, plaintext1, buffer, AES_BLOCKSIZE, onInterrupt, (void*)(UINTPTR)channel);
+        AES_waitUntilCompleted(&aes, channel);
+        //Xil_DCacheInvalidateRange((UINTPTR)buffer, sizeof(buffer));
+        printHex_block(buffer);
+        // Use a different key for testing the KeyExpand functionality during decryption
+        printf("\tEncrypt with different key:\r\n\t");
 
-	u32 size = (u32)(ciphertext_custom - plaintext_custom);
-    AES_SetDataParameters(&aes, channel, plaintext_custom, ciphertext_custom, size);
-    AES_startComputation(&aes, channel);
-    AES_waitUntilCompleted(&aes, channel);
+        AES_SetKey(&aes, channel, key1);
 
-    memcpy(plaintext_custom, ciphertext_custom, size);
-    AES_startComputation(&aes, channel);
-    waitForInterrupt();
+        uint8_t altBuffer[AES_BLOCKSIZE];
+        memcpy(altBuffer, plaintext1, AES_BLOCKSIZE);
 
+        AES_processDataECB(&aes, channel, 1, altBuffer, altBuffer, AES_BLOCKSIZE);
+        printHex_block(altBuffer);
 
+        printf("\tDecrypt with same key:\r\n");
+        AES_SetKey(&aes, channel, keyC);
+        AES_startComputationECB(&aes, channel, 0, buffer, buffer, AES_BLOCKSIZE, onInterrupt, (void*)(UINTPTR)channel);
+        AES_waitUntilCompleted(&aes, channel);
+        //Xil_DCacheFlushRange((UINTPTR)buffer, 16);
+        printHex_block(buffer);
 
-
-	// Test the different modi
-	char block1[16] = {0x00, 0x10, 0x20, 0x30, 0x01, 0x11, 0x21, 0x31, 0x02, 0x12, 0x22, 0x32, 0x03, 0x13, 0x23, 0x33};
-	char block2[16] = {0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f};
-	char block3[16] = {0xaf, 0xfe, 0xde, 0xad, 0xbe, 0xef, 0xda, 0xdc, 0xab, 0xbe, 0xad, 0xbe, 0xec, 0x0c, 0xab, 0xad};
-
-	char IV[16] = {0xf0, 0xe0, 0xd0, 0xc0, 0xb0, 0xa0, 0x90, 0x80, 0x70, 0x60, 0x50, 0x40, 0x30, 0x20, 0x10, 0x00};
-
-	char data[16*3];
-	memcpy(data, block1, 16);
-	memcpy(data+16, block2, 16);
-	memcpy(data+16*2, block3, 16);
-
-	char cipherdata[16*3];
-	char deciphered_cipherdata[16*3];
-
-
-	printf("======================= Testing the different modi ====================\n\r");
-	for (int i = 0; i < 3; i++)
-	{
-		if (i == 0)
-		{
-			printf("\n==== ECB ====\n\r");
-			AES_processDataECB(&aes, channel, 1, data, cipherdata, 16*3);
-			AES_processDataECB(&aes, channel, 0, cipherdata, deciphered_cipherdata, 16*3);
-		}
-		else if (i == 1)
-		{
-			printf("\n==== CBC ====\n\r");
-			AES_processDataCBC(&aes, channel, 1, data, cipherdata, 16*3, IV);
-			AES_processDataCBC(&aes, channel, 0, cipherdata, deciphered_cipherdata, 16*3, IV);
-		}
-		else
-		{
-			printf("\n==== CTR ====\n\r");
-			AES_processDataCTR(&aes, channel, data, cipherdata, 16*3, IV);
-			AES_processDataCTR(&aes, channel, cipherdata, deciphered_cipherdata, 16*3, IV);
-		}
-		printf("Plaintext:\n\r");
-		hexToStdOut(data, 16*3);
-		printf("Ciphertext:\n\r");
-		hexToStdOut(cipherdata, 16*3);
-		printf("Deciphered Ciphertext:\n\r");
-		hexToStdOut(deciphered_cipherdata, 16*3);
-	}
+        printf("[TEST] Channel %u successful:  %s\n\r", channel, isMemEqualStr(plaintext1, buffer, AES_BLOCKSIZE));
+    }
 
 
 
-	printf("\n==== GCM ====\n\r");
-	char header[2*BLOCK_SIZE];
-	char tag[BLOCK_SIZE], decryptTag[BLOCK_SIZE];
 
-	// setup header =  block1 | block3
-	memcpy(header, block1, BLOCK_SIZE);
-	memcpy(header+BLOCK_SIZE, block3, BLOCK_SIZE);
-	// setup data  = block1 | block1 | block2
-	memcpy(data, block1, BLOCK_SIZE);
-	memcpy(data+BLOCK_SIZE, block1, BLOCK_SIZE);
-	memcpy(data+2*BLOCK_SIZE, block2, BLOCK_SIZE);
 
-	AES_processDataGCM(&aes, channel, 1, header, 2*BLOCK_SIZE, data, cipherdata, 3*BLOCK_SIZE, IV, tag);
-	printf("Tag after encryption:\n\r\t");
-	hexToStdOut(tag, 16);
-	// decryption
-	AES_processDataGCM(&aes, channel, 0, header, 2*BLOCK_SIZE, cipherdata, deciphered_cipherdata, 3*BLOCK_SIZE, IV, decryptTag);
-	printf("\r\nTag after decryption:\n\r\t");
-	hexToStdOut(decryptTag, 16);
-
-	if (AES_compareTags(tag, decryptTag) == 0)
-		printf("Test passed: Tags are equal\r\n");
-	else
-		printf("Test failed: Tags are not equal\r\n");
-
-	printf("\r\nPlaintext:\n\r");
-	hexToStdOut(data, 16*3);
-	printf("Ciphertext:\n\r");
-	hexToStdOut(cipherdata, 16*3);
-	printf("Deciphered Ciphertext:\n\r");
-	hexToStdOut(deciphered_cipherdata, 16*3);
 
 
 	printf("Processed all AES tests.\n\r");
