@@ -11,6 +11,11 @@
 #include "AES.h"
 #include "test_data.h"
 
+#define DisableDataCache() Xil_DCacheDisable()
+#define InvalidateDCacheRange(base_addr, length) \
+    Xil_DCacheFlushRange(base_addr, length)
+
+
 
 volatile u32 interruptEvent = 0;
 
@@ -35,8 +40,8 @@ void waitForInterrupt()
 int main(int argc, char *argv[])
 {
 
-    // Disable data cache so TODO
-    Xil_DCacheDisable();
+    // For simplicity, we disable data cache so TODO
+	DisableDataCache();
 
     s32 status;
     printf("Running AES_Unit test file %s\n\r", __FILE__);
