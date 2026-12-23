@@ -44,7 +44,7 @@ int32_t AES_Mem_SelfTest(AES* InstancePtr)
 	 * Write data to user logic BRAMs and read back
 	 */
 	printf("AES memory test...\n\r");
-	printf("   - local memory address is 0x%08lx\n\r", (uint32_t)baseaddr);
+	printf("   - local memory address is 0x%08lx\n\r", (uint32_t)InstancePtr->BaseAddress);
 	printf("   - write pattern to local BRAM and read back\n\r");
 	
 	for (uint32_t chIdx = 0; chIdx < AES_NUM_CHANNELS; chIdx++)
@@ -59,12 +59,12 @@ int32_t AES_Mem_SelfTest(AES* InstancePtr)
 	{
 		for (unsigned offset = 0; offset < AES_SELFTEST_REGSET_LENGTH; offset += 4)
 		{
-			uint32_t MemVal = AES_ReadReg(InstancePtr->Channels[chIdx].BaseAddress, offset);
+			uint32_t Mem32Val = AES_ReadReg(InstancePtr->Channels[chIdx].BaseAddress, offset);
 
-			if ( Mem32Value != MEM_TEST_VAL(channel, offset) ) 
+			if ( Mem32Val != MEM_TEST_VAL(chIdx, offset) ) 
 			{
 				printf("   - write/read memory failed on address 0x%08lx\n\r",
-								(uint32_t)(baseaddr + (channel<<AES_ADDR_REGISTER_BITS) + offset));
+								(uint32_t)(InstancePtr->Channels[chIdx].BaseAddress + offset));
 				return XST_FAILURE;
 			}
 			// Reset memory value to 0
@@ -78,37 +78,40 @@ int32_t AES_Mem_SelfTest(AES* InstancePtr)
 	printf("AES encryption flag test...\r\n");
 
 	uint8_t testData[AES_BLOCKSIZE];
-	AES_Channel *channel = AES_AcquireChannel(AES, AES_MAX_PRIORITY);
+	AES_Channel *channel = AES_AcquireChannel(InstancePtr, AES_MAX_PRIORITY);
 
-	AES_clearCompletedStatus(channel);
+	AES_clearCCFlag(channel);
 
-	if (AES_isComputationCompleted(AES_Channel)) {
-		printf("  - failed to clear CCF completion flag\r\n")
+	if (AES_isCCFlagSet(channel)) {
+		printf("  - failed to clear CCF completion flag\r\n");
+		AES_ReleaseChannel(InstancePtr, channel);
+		return XST_FAILURE;
 	}
 
 	AES_Encrypt(channel, testData, testData, AES_BLOCKSIZE);
 	uint8_t isCCFSet = 0;
 	for (uint32_t i = 0; i < 1e5; i++) {
-		if (AES_isComputationCompleted(AES_Channel)) {
+		if (AES_isCCFlagSet(channel)) {
 			isCCFSet = 1;
 			break;
 		}
 	}
 
 	if (!isCCFSet) {
-		AES_ReleaseChannel(AES, channel);
-		printf("  - failed: CCF completion flag never set\r\n")
+		AES_ReleaseChannel(InstancePtr, channel);
+		printf("  - failed: CCF completion flag never set\r\n");
 		return XST_FAILURE;
 	}
 
-	AES_clearCompletedStatus(channel);
+	AES_clearCCFlag(channel);
 
-	if (AES_isComputationCompleted(AES_Channel)) {
-		printf("  - failed to clear CCF completion flag\r\n")
+	if (AES_isCCFlagSet(channel)) {
+		printf("  - failed to clear CCF completion flag\r\n");
+		AES_ReleaseChannel(InstancePtr, channel);
 		return XST_FAILURE;
 	}
 
-	AES_ReleaseChannel(AES, channel);
-	printf("    - encryption flag test passed\r\n\n")
+	AES_ReleaseChannel(InstancePtr, channel);
+	printf("    - encryption flag test passed\r\n\n");
 	return XST_SUCCESS;
 }

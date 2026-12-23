@@ -71,6 +71,8 @@ extern "C" {
 #define SR_RDERR_LEN 8
 
 
+
+
 // Writing and Reading for the specific microcontroller
 /**
  *
@@ -92,7 +94,7 @@ extern "C" {
 #define AES_WriteReg(BaseAddress, RegOffset, Data) \
     Xil_Out32((BaseAddress) + (RegOffset), (Data))
 #define AES_ReadReg(BaseAddress, RegOffset) \
-    Xil_In32((BaseAddress) + (RegOffset), (Data))
+    Xil_In32((BaseAddress) + (RegOffset))
 #else
 // Alternative implementation of write and read functions if xil_io is not available
 #define AES_WriteReg(BaseAddress, RegOffset, Data) \
