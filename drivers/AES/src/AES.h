@@ -54,14 +54,7 @@ typedef struct {
 } AES;
 
 
-// TODO shorten and move to AES_inner
-typedef enum {
-    AES_MODE_ENCRYPTION = 0,
-    AES_MODE_KEYEXPANSION = 1,
-    AES_MODE_DECRYPTION = 2,
-    AES_MODE_KEYEXPANSION_AND_DECRYPTION = 3
-} Mode;
-
+// TODO shorten 
 typedef enum {
     AES_CHAINING_MODE_ECB = 0,
     AES_CHAINING_MODE_CBC = 1,
@@ -69,12 +62,7 @@ typedef enum {
 	AES_CHAINING_MODE_GCM = 3
 } ChainingMode;
 
-typedef enum {
-	AES_GCM_PHASE_INIT = 0,
-	AES_GCM_PHASE_HEADER = 1,
-	AES_GCM_PHASE_PAYLOAD = 2,
-	AES_GCM_PHASE_FINAL = 3
-} GCMPhase;
+
 
 /*
 typedef enum {

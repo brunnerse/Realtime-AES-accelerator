@@ -1,5 +1,6 @@
 /***************************** Include Files *******************************/
 #include "AES.h"
+#include "AES_inner.h"
 #include "AES_hw.h"
 
 // TODO xilinx imports in separate file?
@@ -259,13 +260,13 @@ uint32_t AES_IsBusy(AES_Channel* InstancePtr)
 void AES_StartEncrypt(AES_Channel* InstancePtr, const void* source, const void* dest, uint32_t size)
 {
 	AES_SetDataParameters(InstancePtr, source, dest, size);
-	AES_StartMode(InstancePtr, AES_MODE_ENCRYPTION);
+	AES_StartMode(InstancePtr, AES_MODE_ENCRYPT);
 }
 
 void AES_StartDecrypt(AES_Channel* InstancePtr, const void* source, const void* dest, uint32_t size)
 {
 	AES_SetDataParameters(InstancePtr, source, dest, size);
-	AES_StartMode(InstancePtr, AES_MODE_DECRYPTION);
+	AES_StartMode(InstancePtr, AES_MODE_DECRYPT);
 }
 
 void AES_Encrypt(AES_Channel* InstancePtr, const void* source, const void* dest, uint32_t size)
@@ -305,13 +306,13 @@ void AES_RunGCM(AES_Channel* InstancePtr, const void* header, uint32_t headerLen
 
 	// 1. Init phase TODO do in setup? Only must do once to calculate H, then it is sufficient to remove Susp
 	// Mode only matters for payload phase -> simply use encryption mode for all other phases
-	AES_StartGCM(InstancePtr, AES_MODE_ENCRYPTION, AES_GCM_PHASE_INIT);
+	AES_StartGCM(InstancePtr, AES_MODE_ENCRYPT, AES_GCM_PHASE_INIT);
 	while (AES_IsBusy(InstancePtr)) {}
 
 	// 2. Header phase
 	if (headerLen > 0) {
 		AES_SetDataParameters(InstancePtr, header, NULL, headerLen);
-		AES_StartGCM(InstancePtr, AES_MODE_ENCRYPTION, AES_GCM_PHASE_HEADER);
+		AES_StartGCM(InstancePtr, AES_MODE_ENCRYPT, AES_GCM_PHASE_HEADER);
 		while (AES_IsBusy(InstancePtr)) {}
 	}
 	// 3. Payload phase
@@ -336,7 +337,7 @@ void AES_RunGCM(AES_Channel* InstancePtr, const void* header, uint32_t headerLen
 	*(uint32_t*)(finalData+12) = payloadLen*8;
 #endif
 	AES_SetDataParameters(InstancePtr, finalData, outTag, AES_BLOCKSIZE);
-	AES_StartGCM(InstancePtr, AES_MODE_ENCRYPTION, AES_GCM_PHASE_FINAL);
+	AES_StartGCM(InstancePtr, AES_MODE_ENCRYPT, AES_GCM_PHASE_FINAL);
 	while (AES_IsBusy(InstancePtr)) {}
 
 }
@@ -344,7 +345,7 @@ void AES_RunGCM(AES_Channel* InstancePtr, const void* header, uint32_t headerLen
 void AES_EncryptGCM(AES_Channel* InstancePtr, const void* header, uint32_t headerLen,
     const void* payloadSource, void* payloadDest, uint32_t payloadLen, uint8_t outTag[AES_BLOCKSIZE])
 {
-	AES_RunGCM(InstancePtr, header, headerLen, payloadSource, payloadDest, payloadLen, outTag, AES_MODE_ENCRYPTION);
+	AES_RunGCM(InstancePtr, header, headerLen, payloadSource, payloadDest, payloadLen, outTag, AES_MODE_ENCRYPT);
 }
 
 /*
@@ -355,7 +356,7 @@ int AES_DecryptGCM(AES_Channel* InstancePtr, const void* header, uint32_t header
 {
 	uint8_t decryptedTag[AES_BLOCKSIZE];
 
-	AES_RunGCM(InstancePtr, header, headerLen, payloadSource, payloadDest, payloadLen, decryptedTag, AES_MODE_DECRYPTION);
+	AES_RunGCM(InstancePtr, header, headerLen, payloadSource, payloadDest, payloadLen, decryptedTag, AES_MODE_DECRYPT);
 
 	return 0 == memcmp(decryptedTag, tag, AES_BLOCKSIZE); 
 }

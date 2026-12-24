@@ -14,6 +14,19 @@ extern "C" {
 #include "AES.h"
 
 
+typedef enum {
+    AES_MODE_ENCRYPT = 0,
+    AES_MODE_KEYEXPAND = 1,
+    AES_MODE_DECRYPT = 2,
+    AES_MODE_KEYEXPAND_AND_DECRYPT = 3
+} Mode;
+
+typedef enum {
+	AES_GCM_PHASE_INIT = 0,
+	AES_GCM_PHASE_HEADER = 1,
+	AES_GCM_PHASE_PAYLOAD = 2,
+	AES_GCM_PHASE_FINAL = 3
+} GCMPhase;
 
 /************************** Function Prototypes ****************************/
 
