@@ -35,7 +35,7 @@ typedef enum {
 
 /************************** Function Prototypes ****************************/
 
-/** Starts an AES run in the given mode (except for GCM). Writes the stored IV before (if needed by the chaining mode) */ 
+/** Starts an AES run in the given mode (except for GCM). Writes the stored IV before (if needed by the chaining mode). */ 
 void AES_StartMode(AES_Channel* InstancePtr, Mode mode);
 /** Starts one phase of a GCM computation. In payload phase, it writes the IV before. */
 void AES_StartGCM(AES_Channel* InstancePtr, Mode mode, GCMPhase phase);

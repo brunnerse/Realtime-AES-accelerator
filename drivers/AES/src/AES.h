@@ -1,3 +1,7 @@
+/**
+ * @file AES.h
+ * Public API of the AES accelerator driver.
+ */
 
 #ifndef AES_H
 #define AES_H
@@ -31,6 +35,12 @@ extern "C" {
 #define AES_ERROR_READ 1
 #define AES_ERROR_WRITE 2
 
+/**
+ * Callback invoked from AES_IntrHandler() when a channel with enabled interrupt completes a computation.
+ * Runs in interrupt context.
+ *
+ * @param CallbackRef  Reference given to AES_EnableInterrupt()
+ */
 typedef void (*AES_CallbackFn)(void* CallbackRef);
 
 typedef struct {
@@ -77,107 +87,342 @@ typedef enum {
 
 /************************** Function Prototypes ****************************/
 
-/* Initialization: Either via config lookup or directly*/
+/** @name Initialization
+ * Initialize the driver either via a config lookup (AES_LookupConfig() + AES_CfgInitialize())
+ * or directly with a base address (AES_Initialize()).
+ * @{
+ */
+
+/**
+ * Looks up the configuration of a device.
+ *
+ * @param DeviceId  Unique ID of the device
+ *
+ * @return Pointer to the configuration entry, or NULL if no device with this ID exists
+ */
 AES_Config *AES_LookupConfig(uint16_t DeviceId);
+
+/**
+ * Initializes a driver instance from a configuration entry.
+ *
+ * @param InstancePtr  Driver instance to initialize
+ * @param ConfigPtr    Configuration, usually from AES_LookupConfig()
+ *
+ * @return XST_SUCCESS on success, XST_FAILURE if ConfigPtr is NULL
+ */
 int AES_CfgInitialize(AES *InstancePtr, const AES_Config *ConfigPtr);
 
+/**
+ * Initializes a driver instance and all of its channels, which are marked as free afterwards.
+ * Does not access the hardware.
+ *
+ * @param InstancePtr  Driver instance to initialize
+ * @param BaseAddress  Base address of the AES unit
+ *
+ * @return XST_SUCCESS on success, XST_FAILURE if InstancePtr is NULL
+ */
 int AES_Initialize(AES *InstancePtr, uintptr_t BaseAddress);
 
+/** @} */
 
-AES_Channel* AES_AcquireChannel(AES* InstancePtr, uint32_t priority); 
-int32_t AES_ReleaseChannel(AES* InstancePtr, AES_Channel* ChannelPtr); 
 
+/** @name Channel management
+ * Each computation runs on a channel. A channel must be acquired before it is used
+ * and released once it is no longer needed.
+ * @{
+ */
+
+/**
+ * Reserves a free channel and sets its priority.
+ *
+ * @param InstancePtr  Driver instance
+ * @param priority     Arbitration priority, 0 to AES_MAX_PRIORITY; higher values are served first
+ *                     when several channels are active
+ *
+ * @return Pointer to the acquired channel, or NULL if all channels are occupied
+ *
+ * @note Not thread-safe: protect calls with a critical section when several tasks acquire channels.
+ */
+AES_Channel* AES_AcquireChannel(AES* InstancePtr, uint32_t priority);
+
+/**
+ * Marks a channel as free, so AES_AcquireChannel() can hand it out again.
+ * Does not stop a running computation.
+ *
+ * @param InstancePtr  Driver instance
+ * @param ChannelPtr   Channel returned by AES_AcquireChannel()
+ *
+ * @return XST_SUCCESS on success, XST_FAILURE if the channel does not belong to InstancePtr
+ */
+int32_t AES_ReleaseChannel(AES* InstancePtr, AES_Channel* ChannelPtr);
+
+/** @} */
+
+
+/** @name Configuration
+ * @{
+ */
+
+/**
+ * Configures the chaining mode, key and IV of a channel.
+ *
+ * The key is written to the hardware immediately. The IV is stored in the channel instance and
+ * written to the hardware at the start of every computation, so each computation starts a new chain.
+ *
+ * @param InstancePtr  Channel to configure
+ * @param chainMode    Chaining mode (ECB, CBC, CTR or GCM)
+ * @param key          Key of AES_KEYSIZE bytes, or NULL to keep the current key
+ * @param IV           Initialization vector, or NULL if not used (for mode ECB). Must be AES_BLOCKSIZE bytes
+ *                     for CBC and the AES_BLOCKSIZE-4 byte nonce for CTR and GCM; ignored by ECB
+ */
 void AES_Setup(AES_Channel* InstancePtr, ChainingMode chainMode, const void* key, const void* IV);
 
+/**
+ * Sets the arbitration priority of a channel.
+ *
+ * @param InstancePtr  Channel
+ * @param priority     0 to AES_MAX_PRIORITY; higher values are served first
+ */
+void AES_SetPriority(AES_Channel* InstancePtr, uint32_t priority);
+
+/**
+ * @param InstancePtr  Channel
+ * @return Arbitration priority of the channel
+ */
+uint32_t AES_GetPriority(AES_Channel* InstancePtr);
+
+/**
+ * @param InstancePtr  Channel
+ * @return Chaining mode currently configured for the channel
+ */
+ChainingMode AES_GetChainingMode(AES_Channel* InstancePtr);
+
+#if !AES_REG_KEY_WRITEONLY
+/**
+ * Reads back the key register. Only available if AES_REG_KEY_WRITEONLY is 0.
+ *
+ * @param InstancePtr  Driver instance
+ * @param outKey       Receives AES_KEYSIZE bytes
+ */
+void AES_GetKey(AES *InstancePtr, uint8_t outKey[AES_KEYSIZE]);
+
+#endif
+
+/** @} */
+
+
+/** @name Interrupts
+ * @{
+ */
+
+/**
+ * Enables the completion interrupt of a channel and registers its callback.
+ *
+ * AES_IntrHandler() must be connected to the interrupt controller for the callback to be called.
+ *
+ * @param InstancePtr  Channel
+ * @param callbackFn   Called in interrupt context when a computation of this channel completes; may be NULL
+ * @param callbackRef  Passed to callbackFn
+ */
 void AES_EnableInterrupt(AES_Channel* InstancePtr, AES_CallbackFn callbackFn, void* callbackRef);
+
+/**
+ * Disables the completion interrupt of a channel.
+ *
+ * @param InstancePtr  Channel
+ */
 void AES_DisableInterrupt(AES_Channel* InstancePtr);
 
+/**
+ * @param InstancePtr  Channel
+ * @return 1 if the completion interrupt of the channel is enabled, otherwise 0
+ */
+int AES_GetInterruptEnabled(AES_Channel* InstancePtr);
+
+/**
+ * Interrupt handler of the driver. Clears the pending interrupts and calls the callback of
+ * each channel whose computation has completed.
+ *
+ * Connect it to the interrupt controller with the driver instance as reference.
+ *
+ * @param HandlerRef  Pointer to the AES driver instance
+ */
+void AES_IntrHandler(void *HandlerRef);
+
+/** @} */
+
+
+/** @name Encryption and decryption (ECB, CBC, CTR)
+ * The blocking functions return when the computation has completed; the AES_Start* functions
+ * return immediately. Completion of a non-blocking computation is signalled by the interrupt
+ * callback or can be polled with AES_IsBusy().
+ *
+ * Each call starts a new chain with the IV set by AES_Setup().
+ *
+ * The accelerator accesses memory directly: with data cache enabled, flush the source and
+ * invalidate the destination range around each computation.
+ * @{
+ */
+
+/**
+ * Sets the source, destination and size of the data for the next computations of a channel,
+ * which are then started with AES_EncryptData(), AES_DecryptData() or their non-blocking variants.
+ * The parameters stay valid until they are set again.
+ *
+ * @param InstancePtr  Channel
+ * @param source       Input data, aligned to AES_BLOCKSIZE
+ * @param dest         Output buffer of size bytes, aligned to AES_BLOCKSIZE; may equal source
+ * @param size         Number of bytes, a non-zero multiple of AES_BLOCKSIZE
+ */
 void AES_SetData(AES_Channel* InstancePtr, const void* source, const void* dest, uint32_t size);
 
-// TODO must set IV again each time we run it?
+/**
+ * Encrypts a data block and waits until the computation has completed.
+ *
+ * @param InstancePtr  Channel configured with AES_Setup()
+ * @param source       Plaintext, aligned to AES_BLOCKSIZE
+ * @param dest         Receives the ciphertext, aligned to AES_BLOCKSIZE; may equal source
+ * @param size         Number of bytes, a non-zero multiple of AES_BLOCKSIZE
+ */
 void AES_Encrypt(AES_Channel* InstancePtr, const void* source, const void* dest, uint32_t size);
-// TODO something like AES_RepeatEncrypt() if data parameters  do not change 
+
+/**
+ * Decrypts a data block and waits until the computation has completed.
+ *
+ * @param InstancePtr  Channel configured with AES_Setup()
+ * @param source       Ciphertext, aligned to AES_BLOCKSIZE
+ * @param dest         Receives the plaintext, aligned to AES_BLOCKSIZE; may equal source
+ * @param size         Number of bytes, a non-zero multiple of AES_BLOCKSIZE
+ */
 void AES_Decrypt(AES_Channel* InstancePtr, const void* source, const void* dest, uint32_t size);
 
-// Encrypt the data previously set via AES_SetData() 
+/**
+ * Starts encrypting a data block and returns immediately.
+ *
+ * @param InstancePtr  Channel configured with AES_Setup()
+ * @param source       Plaintext, aligned to AES_BLOCKSIZE
+ * @param dest         Receives the ciphertext, aligned to AES_BLOCKSIZE; may equal source
+ * @param size         Number of bytes, a non-zero multiple of AES_BLOCKSIZE
+ */
+void AES_StartEncrypt(AES_Channel* InstancePtr, const void* source, const void* dest, uint32_t size);
+
+/**
+ * Starts decrypting a data block and returns immediately.
+ *
+ * @param InstancePtr  Channel configured with AES_Setup()
+ * @param source       Ciphertext, aligned to AES_BLOCKSIZE
+ * @param dest         Receives the plaintext, aligned to AES_BLOCKSIZE; may equal source
+ * @param size         Number of bytes, a non-zero multiple of AES_BLOCKSIZE
+ */
+void AES_StartDecrypt(AES_Channel* InstancePtr, const void* source, const void* dest, uint32_t size);
+
+/**
+ * Encrypts the data set by AES_SetData() and waits until the computation has completed.
+ *
+ * @param InstancePtr  Channel configured with AES_Setup() and AES_SetData()
+ */
 void AES_EncryptData(AES_Channel* InstancePtr);
 
+/**
+ * Decrypts the data set by AES_SetData() and waits until the computation has completed.
+ *
+ * @param InstancePtr  Channel configured with AES_Setup() and AES_SetData()
+ */
 void AES_DecryptData(AES_Channel* InstancePtr);
 
-/* As GCM essentially consists of four phases, it is harder to split into singular functions, 
-*  hence there is no non-blocking function equivalent
-*/
+/**
+ * Starts encrypting the data set by AES_SetData() and returns immediately.
+ *
+ * @param InstancePtr  Channel configured with AES_Setup() and AES_SetData()
+ */
+void AES_StartEncryptData(AES_Channel* InstancePtr);
+
+/**
+ * Starts decrypting the data set by AES_SetData() and returns immediately.
+ *
+ * @param InstancePtr  Channel configured with AES_Setup() and AES_SetData()
+ */
+void AES_StartDecryptData(AES_Channel* InstancePtr);
+
+/** @} */
+
+
+/** @name GCM
+ * GCM runs in four phases (init, header, payload, final), so it only has blocking functions.
+ * The interrupt callback, if enabled, is only called for the final phase.
+ * @{
+ */
+
+/**
+ * Encrypts and authenticates data in GCM mode and waits until the tag has been computed.
+ *
+ * @param InstancePtr    Channel configured with AES_Setup() in GCM mode, including the nonce as IV
+ * @param header         Additional authenticated data, aligned to AES_BLOCKSIZE; not encrypted
+ * @param headerLen      Header length in bytes; 0 for no header
+ * @param payloadSource  Plaintext, aligned to AES_BLOCKSIZE
+ * @param payloadDest    Receives the ciphertext, aligned to AES_BLOCKSIZE
+ * @param payloadLen     Payload length in bytes; 0 for no payload
+ * @param outTag         Receives the AES_BLOCKSIZE byte authentication tag
+ */
 void AES_EncryptGCM(AES_Channel* InstancePtr, const void* header, uint32_t headerLen,
     const void* payloadSource, void* payloadDest, uint32_t payloadLen, uint8_t outTag[AES_BLOCKSIZE]);
 
-/*
- * @return 1 if the tag for the decrypted data matches the given tag
-*/
+/**
+ * Decrypts data in GCM mode and verifies its authentication tag.
+ *
+ * @param InstancePtr    Channel configured with AES_Setup() in GCM mode, including the nonce as IV
+ * @param header         Additional authenticated data, aligned to AES_BLOCKSIZE
+ * @param headerLen      Header length in bytes; 0 for no header
+ * @param payloadSource  Ciphertext, aligned to AES_BLOCKSIZE
+ * @param payloadDest    Receives the plaintext, aligned to AES_BLOCKSIZE
+ * @param payloadLen     Payload length in bytes; 0 for no payload
+ * @param tag            Expected AES_BLOCKSIZE byte authentication tag
+ *
+ * @return 1 if the computed tag matches tag, otherwise 0.
+ */
 int AES_DecryptGCM(AES_Channel* InstancePtr, const void* header, uint32_t headerLen,
     const void* payloadSource, void* payloadDest, uint32_t payloadLen, const uint8_t tag[AES_BLOCKSIZE]);
 
-/*
-* Non-blocking encryption and decryption.
-*/
-void AES_StartEncrypt(AES_Channel* InstancePtr, const void* source, const void* dest, uint32_t size);
-// TODO something like AES_RepeatEncrypt() if data parameters  do not change 
-void AES_StartDecrypt(AES_Channel* InstancePtr, const void* source, const void* dest, uint32_t size);
-
-// Encrypt the data previously set via AES_SetData() 
-void AES_StartEncryptData(AES_Channel* InstancePtr);
-
-void AES_StartDecryptData(AES_Channel* InstancePtr);
+/** @} */
 
 
+/** @name Status
+ * @{
+ */
 
-uint32_t AES_IsBusy(AES_Channel* InstancePtr);
+/**
+ * @param InstancePtr  Channel
+ * @return 1 while the channel has a pending or running computation, otherwise 0
+ */
+int AES_IsBusy(AES_Channel* InstancePtr);
 
-// TODO 
+/**
+ * Reads the bus error flags of a channel.
+ *
+ * @param InstancePtr  Channel
+ * @return AES_ERROR_NONE, or a combination of AES_ERROR_READ (error reading the source)
+ *         and AES_ERROR_WRITE (error writing the destination)
+ */
 uint32_t AES_GetError(AES_Channel* InstancePtr);
 
-
-//void AES_Setup(AES_Channel* InstancePtr, ChainingMode chainMode);
-//, d, KeySize_Sel keysize, GCMPhase gcmPhase);
-
-void AES_SetPriority(AES_Channel* InstancePtr, uint32_t priority);
+/** @} */
 
 
-ChainingMode AES_GetChainingMode(AES_Channel* InstancePtr);
-uint32_t AES_GetPriority(AES_Channel* InstancePtr); 
-uint32_t AES_GetInterruptEnabled(AES_Channel* InstancePtr);
-
-#if !AES_REG_KEY_WRITEONLY
-void AES_GetKey(AES *InstancePtr, uint8_t outKey[AES_KEYSIZE]);
-void AES_GetIV(AES_Channel* InstancePtr, uint8_t outIV[AES_BLOCKSIZE]);
-#endif
-
-
-
-
-
-void AES_IntrHandler(void *HandlerRef);
-
-
-
-
-
-/************************** Function Prototypes ****************************/
 /**
+ * Runs a self-test of the device: writes and reads back the registers of all channels,
+ * then checks that the completion flag is set after an encryption.
  *
- * Run a self-test on the driver/device. Note this may be a destructive test if
- * resets of the device are performed.
+ * Clears the registers of all channels, so call it before configuring any channel.
+ * If the hardware is not built correctly, this function may never return.
  *
- * If the hardware system is not built correctly, this function may never
- * return to the caller.
+ * @param InstancePtr  Initialized driver instance
  *
  * @return
- *
  *    - 0   if all self-test code passed
  *    - 1   if any self-test code failed
- *
- * @note    Caching must be turned off for this function to work.
- * @note    Self test may fail if data memory and device are not on the same bus.
- *
+ * 
+ * @note Data cache must be disabled for the memory test to work.
+ * @note May fail if data memory and device are not on the same bus.
  */
 int AES_SelfTest(AES* InstancePtr);
 

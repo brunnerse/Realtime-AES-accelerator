@@ -131,19 +131,14 @@ int32_t AES_ReleaseChannel(AES* InstancePtr, AES_Channel* ChannelPtr) {
 
 
 
-/**
- * @brief Set multiple configuration parameters at once
- * 
- * @param InstancePtr 
- * @param chainMode 
- */
-
 void AES_Setup(AES_Channel* InstancePtr, ChainingMode chainMode, const void* key, const void* IV)
 {  
+	AssertVoid(IV != NULL || chainMode == AES_CHAINING_MODE_ECB);
+
 	// Need to read old cr to not overwrite other configuration data like the priority
     uint32_t cr = AES_ReadReg(InstancePtr, AES_CR_OFFSET);
 
-    // Set chaining mode: Set bit 5 and 6
+    // Set chaining mode in CR
     setBits(&cr, (uint32_t)chainMode & 0x3, CHAIN_MODE_POS, CHAIN_MODE_LEN);
 
     AES_WriteReg(InstancePtr, AES_CR_OFFSET, cr);
@@ -175,11 +170,6 @@ uint32_t AES_GetPriority(AES_Channel* InstancePtr)
 }
 
 
-/** * @brief Enable interrupts and set callbacks
- * 
- * @param InstancePtr 
- * @param TODO 
- */
 void AES_EnableInterrupt(AES_Channel* InstancePtr, AES_CallbackFn callbackFn, void* callbackRef)
 {
 	InstancePtr->CallbackFn = callbackFn;
@@ -197,10 +187,10 @@ void AES_DisableInterrupt(AES_Channel* InstancePtr)
     AES_WriteReg(InstancePtr, AES_CR_OFFSET, cr);
 }
 
-uint32_t AES_GetInterruptEnabled(AES_Channel* InstancePtr)
+int AES_GetInterruptEnabled(AES_Channel* InstancePtr)
 {
 	uint32_t cr = AES_ReadReg(InstancePtr, AES_CR_OFFSET);
-    return getBits(cr, CCFIE_POS, CCFIE_LEN);
+    return getBits(cr, CCFIE_POS, CCFIE_LEN) != 0;
 }
 
 
@@ -250,15 +240,9 @@ void AES_SetData(AES_Channel* InstancePtr, const void* source, const void* dest,
 }
 
 
-/**
- * @brief Whether the AES unit has a pending computation job for this channel
- * 
- * @param InstancePtr 
- * @return uint32_t 1 when active, 0 when inactive
- */
-uint32_t AES_IsBusy(AES_Channel* InstancePtr)
+int AES_IsBusy(AES_Channel* InstancePtr)
 {
-	return getBits(AES_ReadReg(InstancePtr, AES_CR_OFFSET), EN_POS, EN_LEN);
+	return getBits(AES_ReadReg(InstancePtr, AES_CR_OFFSET), EN_POS, EN_LEN) != 0;
 }
 
 
@@ -385,9 +369,6 @@ void AES_EncryptGCM(AES_Channel* InstancePtr, const void* header, uint32_t heade
 	AES_RunGCM(InstancePtr, header, headerLen, payloadSource, payloadDest, payloadLen, outTag, AES_MODE_ENCRYPT);
 }
 
-/*
- * @return 1 if the tag for the decrypted data matches the given tag
-*/
 int AES_DecryptGCM(AES_Channel* InstancePtr, const void* header, uint32_t headerLen,
     const void* payloadSource, void* payloadDest, uint32_t payloadLen, const uint8_t tag[AES_BLOCKSIZE])
 {
@@ -402,16 +383,6 @@ int AES_DecryptGCM(AES_Channel* InstancePtr, const void* header, uint32_t header
 
 
 
-/*****************************************************************************/
-/**
- * This function gets the error bits in the status.
- *
- * @param	InstancePtr is the driver instance we are working on
- *
- * @return	The error bits of the channel in the status register. 
- * 			The ERROR_WRITE bit indicates a write error, the ERROR_READ bit indicates a read error
- *
- *****************************************************************************/
 uint32_t AES_GetError(AES_Channel* InstancePtr)
 {
 	uint32_t sr = AES_ReadReg(InstancePtr, AES_SR_OFFSET);
@@ -420,17 +391,6 @@ uint32_t AES_GetError(AES_Channel* InstancePtr)
 }
 
 
-/**
- * This function is the interrupt handler for the driver, it handles all the
- * interrupts. For the completion of a computation that has a callback function,
- * the callback function is called.
- *
- * @param	HandlerRef is a reference pointer passed to the interrupt
- *			registration function. It will be a pointer to the driver
- *			instance we are working on
- *
- * @return	None
- * */
 void AES_IntrHandler(void *HandlerRef)
 {
     AES* InstancePtr = (AES*)HandlerRef;
