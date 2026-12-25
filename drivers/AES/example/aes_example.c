@@ -1,19 +1,15 @@
-#include "xscugic.h"
-#include "xil_cache.h"
-#include "xil_assert.h"
 
 #include <stdio.h>
 #include <string.h>
 
-#include "AES_hw.h" 
 #include "AES.h"
 
+#include "port.h"
 #include "test_data.h"
 
 
-#define DisableDCache() Xil_DCacheDisable()
-#define InvalidateDCacheRange(base_addr, length) \
-    Xil_DCacheFlushRange(base_addr, length)
+
+
 
 // TODO performance counter to determine response time
 
@@ -61,9 +57,13 @@ uint8_t IV[AES_BLOCKSIZE] = {0xf0, 0xe0, 0xd0, 0xc0, 0xb0, 0xa0, 0x90, 0x80, 0x7
 
 int main()
 {
+    // TODO invalidate instead of disabling the data cache 
+	DisableDCache();
+
     printf("Running AES_Unit test file %s\n\r", __FILE__);
 
     s32 status;
+    AES aes;
 
     // Set up the AES unit
     AES_Config *aesConfigPtr = AES_LookupConfig(0);
@@ -73,34 +73,35 @@ int main()
     status = AES_SelfTest(&aes);
     Xil_AssertNonvoid(status == XST_SUCCESS);
 
-
+/*
     AES_SetKey(&aes, channel, key);
 #if !AES_REG_KEY_WRITEONLY
     char readKey[BLOCK_SIZE];
     AES_GetKey(&aes, channel, readKey);
 #endif
+*/
 
 #if TEST_CHANNELS
 
-    AES_Channel aes_ch[AES_NUM_CHANNELS];
-
-
     // Test simple ECB encryption for each channel
     printf("\n====== Testing simple ECB encryption for each channel =====\r\n");
+
     printf("Plaintext:\r\n");
     printHex(plaintext1, AES_BLOCKSIZE);
 
-    for (unsigned channel = 0; channel < AES_NUM_CHANNELS; channel++)
+    for (unsigned channelIdx = 0; channelIdx < AES_NUM_CHANNELS; channelIdx++)
     {
-        printf("Channel %u:\r\n", channel);
+        AES_Channel* channel = AES_AcquireChannel(&aes, AES_MAX_PRIORITY); 
+        AssertNonvoid(channel != NULL);
 
-        uint8_t keyC[AES_KEYSIZE];
-        memcpy(keyC, key1, AES_KEYSIZE);
-        keyC[0] = channel;
+        uint8_t key[AES_KEYSIZE];
+        memcpy(key, key1, AES_KEYSIZE);
+        key[0] = channelIdx;
 
-        AES_SetKey(&aes, channel, keyC);
+        printf("-- Channel %2u: Using key ", channelIdx);
+        printHex(key, AES_KEYSIZE);
 
-        AES_SetInterruptEnabled(&aes, channel, 1);
+        AES_Setup(channel, AES_CHAINING_MODE_ECB, key, NULL);
 
 
         InvalidateDCacheRange(buffer, AES_BLOCKSIZE);
@@ -110,11 +111,13 @@ int main()
         // Use a different key for testing the KeyExpand functionality during decryption
         uint8_t altBuffer[AES_BLOCKSIZE];
 
-        AES_processDataECB(&aes, channel, 1, altBuffer, altBuffer, AES_BLOCKSIZE);
+        printf("\tEncrypting with different key:\r\n\t");
+        AES_Setup(channel, AES_CHAINING_MODE_ECB, key2, NULL);
+        AES_Encrypt(channel, plaintext1, altBuffer, AES_BLOCKSIZE); 
         printHex_block(altBuffer);
 
         printf("\tDecrypting with original key:\r\n");
-        AES_SetKey(channel, key);
+        AES_Setup(channel, AES_CHAINING_MODE_ECB, key, NULL);
 
         InvalidateDCacheRange(buffer, AES_BLOCKSIZE);
         AES_Decrypt(channel, buffer, buffer, AES_BLOCKSIZE); 
@@ -122,16 +125,24 @@ int main()
 
         printf("[TEST] Channel %u successful:  %s\n\r", channel, isMemEqualStr(plaintext1, buffer, AES_BLOCKSIZE));
     }
+
+    // Reset by initializing again
+    AssertNonvoid( 0 == AES_InitializeCfg(&aes, aesConfigPtr) );
+
 #endif
 #if TEST_SIZE
-    // Test with different sizes
-    unsigned channel = AES_NUM_CHANNELS - 1; // use last channel
-    ChainingMode chmode = CHAINING_MODE_CBC;
     printf("\n====== Testing different data sizes =====\r\n");
 
+    AES_Channel* channel = AES_AcquireChannel(&aes, 0); 
+    AssertNonvoid(channel != NULL);
+
+    AES_Setup(channel, AES_CHAINING_MODE_CBC, key1, iv1);
+
+    ChainingMode chmode = AES_CHAINING_MODE_CBC;
 
     for (u32 size = AES_BLOCKSIZE * 8; size < (TEST_SIZE_MAX_MiB << 20); size <<= 1)
     {
+        //static uint8_t* plaintext_customXX[TEST_SIZE_MAX_MiB];
         // TODO better solution for stuff like this
         //u32 size = AES_BLOCKSIZE * 100; //(u32)(1 << 10) * 1; // 1 MiB
         uint8_t* plaintext_custom = (uint8_t*)0x1000000;
@@ -145,159 +156,114 @@ int main()
             *(u32*)plaintext += 1;
         }
         printf("Starting encryption...\r\n");
-        AES_startComputationMode(&aes, channel, chmode, 1, plaintext_custom, ciphertext_custom, size, iv1, onInterrupt, (void*)(UINTPTR)channel);
-        AES_waitUntilCompleted(&aes, channel);
+        printf("- plaintext:\t"); printHex(plaintext_custom, AES_BLOCKSIZE*2);
 
-        printHex(plaintext_custom, AES_BLOCKSIZE*2);
-        printHex(ciphertext_custom, AES_BLOCKSIZE*2);
+        AES_Encrypt(channel, plaintext_custom, ciphertext_custom, size);
+        printf("- ciphertext:\t"); printHex(ciphertext_custom, AES_BLOCKSIZE*2);
 
         // Decrypt ciphertext inplace
         printf("Starting decryption...\r\n");
-        AES_startComputationMode(&aes, channel, chmode, 0, ciphertext_custom, ciphertext_custom, size, iv1, onInterrupt, (void*)(UINTPTR)channel);
-        AES_waitUntilCompleted(&aes, channel);
 
-        printHex(ciphertext_custom, AES_BLOCKSIZE*2);
+        AES_Decrypt(channel, ciphertext_custom, ciphertext_custom, size);
+        printf("- dec. ctext:\t"); printHex(ciphertext_custom, AES_BLOCKSIZE*2);
 
         printf("[TEST] Size %lu (addresses 0x%p -> 0x%p) successful:  %s\n\r", size, plaintext_custom, ciphertext_custom,
                 isMemEqualStr(plaintext_custom, ciphertext_custom, size));
     }
+
+    AES_ReleaseChannel(&aes, channel);
 #endif
 
 #if TEST_MODI
 
-{ // Encapsulate in block for variable scope
+{   // Encapsulate in block for variable scope
+    // We start the channels simultaneously with different encryption modi and keys each 
+    
+    printf("======================= Testing the different modi ====================\n\r");
+
     printf("\n====== Configuring channels for different modi tests  =====\r\n");
 
     // Generate test data for each channel
 
-    uint8_t* plaintextAddr[AES_NUM_CHANNELS];
-    uint8_t* ciphertextAddr[AES_NUM_CHANNELS];
-    u32 size[AES_NUM_CHANNELS];
-    ChainingMode chMode[AES_NUM_CHANNELS];
-
     uint8_t testData[AES_BLOCKSIZE*3];
-    memcpy(testData, plaintext, sizeof(testData));
+    memcpy(testData, plaintext1, sizeof(testData));
 
-    uint8_t* baseAddr = (uint8_t*)0x1000000;
-    uint8_t * baseAddrCiphertext = baseAddr;
 
-    // set sizes and calculate ciphertext base address
-    for (unsigned channel = 0; channel < AES_NUM_CHANNELS; channel++)
+    // TODO have these point to valid arrays instead
+    const uint8_t testSize = AES_BLOCKSIZE * 32;
+    uint8_t* plaintextAddr = (uint8_t*)0x1000000;
+    uint8_t* ciphertextAddr = plaintextAddr + testSize * AES_NUM_CHANNELS;
+
+    // Init ciphertext with 0
+    memset(ciphertextAddr,  0, AES_NUM_CHANNELS * testSize);
+
+	AES_Channel* channels[AES_NUM_CHANNELS];
+
+    // Set sizes and calculate ciphertext base address
+    for (unsigned channelIdx = 0; channelIdx < AES_NUM_CHANNELS; channelIdx++)
     {
-        size[channel] = 100 * AES_BLOCKSIZE * (AES_NUM_CHANNELS - channel+1);
-        baseAddrCiphertext += size[channel];
-    }
+        // Priorities in increasing order
+        channels[channelIdx] = AES_AcquireChannel(&aes, channelIdx);
+        AssertVoid(channels[channelIdx] != NULL);
 
-    // Configure channels
-    for (unsigned channel = 0; channel < AES_NUM_CHANNELS; channel++)
-    {
-        // Set data addresses for channel
-        if (channel == 0) {
-            plaintextAddr[channel] = baseAddr;
-            ciphertextAddr[channel] = baseAddrCiphertext;
-        } else {
-            plaintextAddr[channel] = plaintextAddr[channel-1] + size[channel-1];
-            ciphertextAddr[channel] = ciphertextAddr[channel-1] + size[channel-1];
-        }
-
-        // initialize data for channel
-        testData[0] = channel;
-        // Small overflow here possible if size[channel] isn't divisible by AES_BLOCKSIZE*3, but that is not a real issue
-        for (u32 i = 0; i < size[channel]; i += AES_BLOCKSIZE * 3)
-        {
-            memcpy(plaintextAddr[channel] + i, testData, AES_BLOCKSIZE*3);
-        }
-        // Init ciphertext with 0
-        memset(ciphertextAddr[channel], 0, size[channel]);
-
-
-        // Configure channel
-        // Initialize priorities in decreasing order
-        AES_SetPriority(&aes, channel, AES_MAX_PRIORITY - channel );
+        ChainingMode chMode = (channelIdx % 3 == 0 ? AES_CHAINING_MODE_ECB : 
+            channelIdx % 3 == 1 ? AES_CHAINING_MODE_CBC : AES_CHAINING_MODE_CTR);
 
         // Create key and IV for channel
-        uint8_t keyC[AES_KEYSIZE], ivC[AES_BLOCKSIZE];
-        memcpy(keyC, key1,AES_KEYSIZE);
-        keyC[0] = channel;
+        uint8_t key[AES_KEYSIZE], iv[AES_BLOCKSIZE];
+        memcpy(key, key1,AES_KEYSIZE);
+        key[0] = channel;
 
-        memcpy(ivC, iv1, AES_BLOCKSIZE);
-        ivC[0] = channel;
+        memcpy(iv, iv1, AES_BLOCKSIZE);
+        iv[0] = channel;
 
+        AES_Setup(channels[channelIdx], chMode, key, iv);
 
-        AES_SetKey(&aes, channel, keyC);
-        AES_SetMode(&aes, channel, MODE_ENCRYPTION);
+        // Initialize plaintext data
+        for (u32 i = 0; i < testSize; i += AES_BLOCKSIZE * 3)
+            memcpy(plaintextAddr + channelIdx * testSize + i, testData, AES_BLOCKSIZE*3);
 
-        chMode[channel] = (channel % 3 == 0 ? CHAINING_MODE_ECB : channel % 3 == 1 ? CHAINING_MODE_CBC : CHAINING_MODE_CTR);
-        AES_SetChainingMode(&aes, channel,  chMode[channel]);
+        *((char*)(plaintextAddr + channelIdx * testSize)) = channel;
 
-        // for CTR Mode, set the last word of the IV to zero (as it is the index of the block)
-        // Set IV
-        if (chMode[channel] == CHAINING_MODE_CTR)
-            AES_SetIV_Ctr(&aes, channel, ivC, 0);
-        else
-            AES_SetIV(&aes, channel, ivC);
-
-        InvalidateDCacheRange(&plaintextAddr[channel], size[channel]);
-        InvalidateDCacheRange(&ciphertextAddr[channel], size[channel]);
-        AES_SetDataParameters(&aes, channel, plaintextAddr[channel], ciphertextAddr[channel], size[channel]);
-
-        // setup interrupt
-        AES_SetInterruptEnabled(&aes, channel, 1);
-        AES_SetInterruptCallback(&aes, channel, onInterrupt, (void*)(UINTPTR)channel);
-
-        printf("\t Channel %u:\tpriority %2ld,\t%6ld = 0x%04lx bytes\n\r", channel, AES_GetPriority(&aes, channel), size[channel], size[channel]);
+        AES_SetData(channels[channelIdx], plaintextAddr + channelIdx * testSize, ciphertextAddr + channelIdx * testSize, testSize);
     }
 
-    // Test the different modi while starting multiple channels immediately after each other
-    printf("======================= Testing the different modi ====================\n\r");
+
+    InvalidateDCacheRange(plaintextAddr, testSize * AES_NUM_CHANNELS);
+    InvalidateDCacheRange(ciphertextAddr, testSize * AES_NUM_CHANNELS); 
+
 
     // Start all channels
-    for (int channel = 0; channel < AES_NUM_CHANNELS; channel++)
-        AES_startComputation(&aes, channel);
+    for (unsigned channelIdx = 0; channelIdx < AES_NUM_CHANNELS; channelIdx++)
+        AES_StartEncryptData(channels[channelIdx]);
 
-
-    for (int channel = 0; channel < AES_NUM_CHANNELS; channel++)
+    for (unsigned channelIdx = 0; channelIdx < AES_NUM_CHANNELS; channelIdx++)
     {
-        AES_waitUntilCompleted(&aes, channel);
+        while (AES_IsBusy(channels[channelIdx])) {}
+
         printf("Channel %d finished encryption:\n\r", channel);
-        //TODO why min??
-        printHex(ciphertextAddr[channel], MIN(size[channel], AES_BLOCKSIZE*3));
 
-        // Setup in-place decryption
-        InvalidateDCacheRange(&ciphertextAddr[channel], size[channel]);
-        AES_SetDataParameters(&aes, channel, ciphertextAddr[channel], ciphertextAddr[channel], size[channel]);
-        AES_SetMode(&aes, channel, MODE_DECRYPTION);
+        // Print (up to) the first three blocks of the ciphertext
+        printHex(ciphertextAddr + channelIdx * testSize, AES_BLOCKSIZE*3);
 
-        // Set the IV 
-        uint8_t IV[AES_BLOCKSIZE];
-        memcpy(IV, iv1, AES_BLOCKSIZE);
-
-        // Change data slightly for each channel
-        IV[0] = channel;
-        if (chMode[channel] == CHAINING_MODE_CTR)
-            AES_SetIV_Ctr(&aes, channel, IV, 0);
-        else if (chMode[channel] == CHAINING_MODE_CBC)
-            AES_SetIV(&aes, channel, IV);
-
-        // setup interrupt
-        AES_SetInterruptEnabled(&aes, channel, 1);
-        AES_SetInterruptCallback(&aes, channel, onInterrupt, (void*)(UINTPTR)channel);
+        // Start in-place decryption
+        InvalidateDCacheRange(ciphertextAddr + testSize * channelIdx, testSize);
+        AES_StartDecrypt(channel, ciphertextAddr + testSize * channelIdx, 
+            ciphertextAddr + testSize * channelIdx, testSize);
     }
 
-    for (int channel = 0; channel < AES_NUM_CHANNELS; channel++)
+
+    for (unsigned channelIdx = 0; channelIdx < AES_NUM_CHANNELS; channelIdx++)
     {
-        AES_startComputation(&aes, channel);
-    }
-    for (int channel = 0; channel < AES_NUM_CHANNELS; channel++)
-    {
-        AES_waitUntilCompleted(&aes, channel);
+        while (AES_IsBusy(channels[channelIdx])) {}
         printf("Channel %d finished decryption.\n\r", channel);
     }
 
-    for (int channel = 0; channel < AES_NUM_CHANNELS; channel++)
+    for (unsigned channelIdx = 0; channelIdx < AES_NUM_CHANNELS; channelIdx++)
     {
-        printf("[TEST] Channel %d successful:  %s\n\r", channel,
-            isMemEqualStr(plaintextAddr[channel], ciphertextAddr[channel], size[channel]));
+        printf("[TEST] Channel %d successful:  %s\n\r", channelIdx,
+            isMemEqualStr(plaintextAddr + testSize * channelIdx, ciphertextAddr + testSize * channelIdx, testSize));
+        AES_ReleaseChannel(&aes, channels[channelIdx]);
     }
 
     printf("\r\nCompleted Modi tests.\r\n");
@@ -308,8 +274,8 @@ int main()
 #if TEST_GCM
     printf("\n================== GCM =====================\n\r");
 
-    const u32 headerLen = AES_BLOCKSIZE*2;
-    const u32 payloadLen = AES_BLOCKSIZE*3;
+    const uint32_t headerLen = AES_BLOCKSIZE*2;
+    const uint32_t payloadLen = AES_BLOCKSIZE*3;
 
 
     uint8_t testData[AES_BLOCKSIZE*3], testHeader[AES_BLOCKSIZE*2];
@@ -322,89 +288,61 @@ int main()
     memcpy(testData+2*AES_BLOCKSIZE, plaintext2, AES_BLOCKSIZE);
 
     // TODO have these point to valid arrays instead
-    uint8_t *baseAddr = (uint8_t*)0x1100000;
-    uint8_t * baseAddrCiphertext = (uint8_t*)0x1500000;
+    uint8_t *plaintextAddr = (uint8_t*)0x1100000;
+    uint8_t * ciphertextAddr = (uint8_t*)0x1500000;
      
-    for (unsigned channel = 0; channel < 2; channel++)
+    for (unsigned channelIdx = 0; channelIdx < 2; channelIdx++)
     {
-        printf("\r\nCHANNEL %u\r\n", channel);
+        printf("\r\nCHANNEL %u\r\n", channelIdx);
 
         uint8_t IV[AES_BLOCKSIZE], key[AES_KEYSIZE];
         memcpy(IV, iv1, AES_BLOCKSIZE);
         memcpy(key, key1, AES_KEYSIZE);
 
         // Change data slightly for each channel
-        IV[0] = channel;
-        testHeader[0] = channel;
-        testData[0] = channel;
-        key[0] = channel;
+        IV[0] = channelIdx;
+        testHeader[0] = channelIdx;
+        testData[0] = channelIdx;
+        key[0] = channelIdx;
 
-        AES_SetKey(&aes, channel, key);
+        AES_SetKey(&aes, channelIdx, key);
 
-        printf("IV:\r\n");
-        printHex_block(IV);
-        printf("Key:\r\n");
-        printHex(key, AES_KEYSIZE);
+        AES_Channel* channel = AES_AcquireChannel(&aes, 0);
+        AssertVoid(channel != NULL);
+
+        AES_Setup(channel, AES_CHAINING_MODE_GCM, key, IV);
+
+        printf("Key:\r\n"); printHex(key, AES_KEYSIZE);
+        printf("IV:\r\n"); printHex_block(IV);
+
         printf("Header:\r\n");
         printHex(testHeader, AES_BLOCKSIZE*2);
         printf("Payload:\r\n");
         printHex(testData, AES_BLOCKSIZE*3);
 
         // Setup data
-        AES_SetKey(&aes, channel, key);
-        uint8_t* headerAddr = baseAddr + AES_BLOCKSIZE * 6 * channel;
-        uint8_t* plaintextAddr = baseAddr + AES_BLOCKSIZE * 6 * channel + AES_BLOCKSIZE*2;
-        uint8_t* ciphertextAddr = baseAddrCiphertext + AES_BLOCKSIZE * 6 * channel;
-        uint8_t* tagAddr = baseAddrCiphertext + AES_BLOCKSIZE * 6 * channel + AES_BLOCKSIZE*5;
+        uint8_t ciphertext[AES_BLOCKSIZE * 3];
+        uint8_t tag[AES_BLOCKSIZE];
 
-        memcpy(headerAddr, testHeader, AES_BLOCKSIZE*2);
-        memcpy(plaintextAddr, testData, AES_BLOCKSIZE*3);
+        InvalidateDCacheRange(testHeader, headerLen);
+        InvalidateDCacheRange(testData, payloadLen);
+        InvalidateDCacheRange(ciphertext, payloadLen);
+        AES_EncryptGCM(channel, testHeader, headerLen, testData, ciphertext, payloadLen, tag);
 
+        printf("Ciphertext:\r\n"); printHex(ciphertext, AES_BLOCKSIZE*3);
+        printf("Tag:\n\r"); printHex_block(tag);
 
-        InvalidateDCacheRange(headerAddr, headerLen);
-        AES_startComputationGCM(&aes, channel, 1, headerAddr, headerLen, NULL, NULL, 0, IV, NULL, NULL);
-        AES_waitUntilCompleted(&aes, channel);
+        // In-place decryption afterwards
 
-#if !AES_REG_KEY_WRITEONLY
-        uint8_t Susp[AES_BLOCKSIZE*2];
-        AES_GetSusp(&aes, channel, Susp);
-        printf("Susp after header phase: \r\n");
-        printHex(Susp, AES_BLOCKSIZE*2);
-#endif
-
-        InvalidateDCacheRange(headerAddr, headerLen);
-        InvalidateDCacheRange(plaintextAddr, payloadLen);
-        InvalidateDCacheRange(ciphertextAddr, payloadLen);
-        AES_startComputationGCM(&aes, channel, 1, headerAddr, headerLen, plaintextAddr, ciphertextAddr, payloadLen, IV, NULL, NULL);
-        AES_waitUntilCompleted(&aes, channel);
-
-        // Make test with in-place decryption afterwards
-        InvalidateDCacheRange(headerAddr, headerLen);
-        InvalidateDCacheRange(plaintextAddr, payloadLen);
-        InvalidateDCacheRange(ciphertextAddr, payloadLen);
-        AES_processDataGCM(&aes, channel, 1, headerAddr, headerLen, plaintextAddr, ciphertextAddr, payloadLen, IV, tagAddr);
-        printf("Ciphertext:\r\n");
-        printHex(ciphertextAddr, AES_BLOCKSIZE*3);
-        printf("Tag after encryption:\n\r");
-        printHex_block(tagAddr);
-
-        // Decryption
-        uint8_t decryptTag[AES_BLOCKSIZE];
-
-        InvalidateDCacheRange(headerAddr, headerLen);
-        InvalidateDCacheRange(ciphertextAddr, payloadLen);
-        AES_processDataGCM(&aes, channel, 0, headerAddr, headerLen, ciphertextAddr, ciphertextAddr, payloadLen, IV, decryptTag);
+        InvalidateDCacheRange(testHeader, headerLen);
+        InvalidateDCacheRange(ciphertext, payloadLen);
+        int doesTagMatch = AES_DecryptGCM(channel, testHeader, headerLen, ciphertext, ciphertext, payloadLen, tag);
         printf("Deciphered Ciphertext:\n\r");
         printHex(ciphertextAddr, AES_BLOCKSIZE*3);
-        printf("Tag after decryption:\n\r");
-        printHex_block(decryptTag);
+        printf("[TEST] Deciphered tag matches: %s\n\r",
+            doesTagMatch ? "Success" : "Failure");
 
-        if (AES_isTagEqual(tagAddr, decryptTag) == 0) {
-            printf("[TEST] Passed: Tags are equal\r\n");
-        } else {
-            printf("[TEST] Failed: Tags are not equal\r\n");
-            passedAllTests = 0;
-        }
+        passedAllTests = passedAllTests && doesTagMatch;
     }
 #endif
     if (passedAllTests) {
