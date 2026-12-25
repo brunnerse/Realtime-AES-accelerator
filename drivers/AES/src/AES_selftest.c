@@ -18,22 +18,6 @@
 // TODO short encryption test; perhaps just enable, then check CCF
 
 /************************** Function Definitions ***************************/
-/**
- *
- * Run a self-test on the driver/device. Note this may be a destructive test if
- * resets of the device are performed.
- *
- * If the hardware system is not built correctly, this function may never
- * return to the caller.
- *
- * @return
- *    - 0   if all self-test code passed
- *    - 1   if any self-test code failed
- *
- * @note    Caching must be turned off for this function so the memory tests work. 
- * @note    Self test may fail if data memory and device are not on the same bus.
- *
- */
 int32_t AES_Mem_SelfTest(AES* InstancePtr)
 {
 	printf("******************************\n\r");

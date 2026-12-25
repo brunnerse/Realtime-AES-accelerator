@@ -63,12 +63,6 @@ int AES_IsCCFlagSet(AES_Channel* InstancePtr)
 	return CCF != 0; 
 }
 
-/**
- * @brief clears the CCF flag, which indicates that the computation has completed.
- *  This should usually not be necessary, as the flag is cleared automatically when a new computation starts
- * @param InstancePtr 
- * @param channel 
- */
 void AES_ClearCCFlag(AES_Channel* InstancePtr)
 {
     uint32_t cr = AES_ReadReg(InstancePtr, AES_CR_OFFSET);
@@ -117,12 +111,6 @@ void AES_SetH(AES_Channel* InstancePtr, const uint8_t H[AES_BLOCKSIZE])
 
 
 #if !AES_REG_KEY_WRITEONLY
-/**
- * @brief Get the susp register content, which holds intermediate results for the GCM calculation
- * 
- * @param InstancePtr 
- * @param outSusp 
- */
 void AES_GetSusp(AES_Channel* InstancePtr, const uint8_t outSusp[AES_BLOCKSIZE])
 {
 	for (uint32_t i = 0; i < AES_BLOCKSIZE; i+=4)
