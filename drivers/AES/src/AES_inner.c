@@ -79,19 +79,13 @@ void AES_ClearCCFlag(AES_Channel* InstancePtr)
 }
 
 
-void AES_SetDataParameters(AES_Channel* InstancePtr, const void* source, const void* dest, uint32_t size)
+
+
+void AES_SetKey(AES_Channel* InstancePtr, const uint8_t key[AES_KEYSIZE])
 {
-    // Ensure that data addresses are valid and aligned
-    AssertVoid(source != NULL && source % AES_BLOCKSIZE == 0);
-    AssertVoid(dest != NULL && dest % AES_BLOCKSIZE == 0);
-    AssertVoid(size != 0); // TODO can accelerator handle size = 0?
-
-	AES_WriteReg(InstancePtr, AES_DINR_ADDR_OFFSET, (uintptr_t)source);
-	AES_WriteReg(InstancePtr, AES_DOUTR_ADDR_OFFSET, (uintptr_t)dest);
-	AES_WriteReg(InstancePtr, AES_DATASIZE_OFFSET, size);
+   for (uint32_t i = 0; i < AES_KEYSIZE; i+=4)
+        AES_WriteReg(InstancePtr, AES_KEYR_OFFSET+i, *(uint32_t*)(key+i));
 }
-
-
 
 void AES_SetIV(AES_Channel* InstancePtr, const uint8_t IV[AES_BLOCKSIZE])
 {

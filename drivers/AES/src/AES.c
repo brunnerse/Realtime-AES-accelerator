@@ -129,12 +129,6 @@ int32_t AES_ReleaseChannel(AES* InstancePtr, AES_Channel* ChannelPtr) {
 
 
 
-void AES_SetKey(AES_Channel* InstancePtr, const uint8_t key[AES_KEYSIZE])
-{
-   for (uint32_t i = 0; i < AES_KEYSIZE; i+=4)
-        AES_WriteReg(InstancePtr, AES_KEYR_OFFSET+i, *(uint32_t*)(key+i));
-}
-
 
 
 /**
@@ -243,6 +237,17 @@ GCMPhase AES_GetGCMPhase(AES_Channel* InstancePtr)
 }
 
 
+void AES_SetData(AES_Channel* InstancePtr, const void* source, const void* dest, uint32_t size)
+{
+    // Ensure that data addresses are valid and aligned
+    AssertVoid(source != NULL && (uintptr_t)source % AES_BLOCKSIZE == 0);
+    AssertVoid(dest != NULL && (uintptr_t)dest % AES_BLOCKSIZE == 0);
+    AssertVoid(size != 0); // TODO can accelerator handle size = 0?
+
+	AES_WriteReg(InstancePtr, AES_DINR_ADDR_OFFSET, (uintptr_t)source);
+	AES_WriteReg(InstancePtr, AES_DOUTR_ADDR_OFFSET, (uintptr_t)dest);
+	AES_WriteReg(InstancePtr, AES_DATASIZE_OFFSET, size);
+}
 
 
 /**
@@ -257,15 +262,18 @@ uint32_t AES_IsBusy(AES_Channel* InstancePtr)
 }
 
 
+
+
+
 void AES_StartEncrypt(AES_Channel* InstancePtr, const void* source, const void* dest, uint32_t size)
 {
-	AES_SetDataParameters(InstancePtr, source, dest, size);
+	AES_SetData(InstancePtr, source, dest, size);
 	AES_StartMode(InstancePtr, AES_MODE_ENCRYPT);
 }
 
 void AES_StartDecrypt(AES_Channel* InstancePtr, const void* source, const void* dest, uint32_t size)
 {
-	AES_SetDataParameters(InstancePtr, source, dest, size);
+	AES_SetData(InstancePtr, source, dest, size);
 	AES_StartMode(InstancePtr, AES_MODE_DECRYPT);
 }
 
@@ -279,6 +287,35 @@ void AES_Decrypt(AES_Channel* InstancePtr, const void* source, const void* dest,
 {
 	AES_StartDecrypt(InstancePtr, source, dest, size);
 	while (AES_IsBusy(InstancePtr)) {}
+}
+
+
+void AES_EncryptData(AES_Channel* InstancePtr) 
+{
+	AES_StartEncryptData(InstancePtr);
+	while (AES_IsBusy(InstancePtr)) {}
+}
+
+void AES_DecryptData(AES_Channel* InstancePtr) 
+{
+	AES_StartDecryptData(InstancePtr);
+	while (AES_IsBusy(InstancePtr)) {}
+}
+
+void AES_StartEncryptData(AES_Channel* InstancePtr)
+{
+	// Verify that data parameters are set correctly
+	AssertVoid((void*)AES_ReadReg(InstancePtr, AES_DINR_ADDR_OFFSET) != NULL &&
+		(void*)AES_ReadReg(InstancePtr, AES_DOUTR_ADDR_OFFSET) != NULL);
+	AES_StartMode(InstancePtr, AES_MODE_ENCRYPT);
+}
+
+void AES_StartDecryptData(AES_Channel* InstancePtr)
+{
+	// Verify that data parameters are set correctly
+	AssertVoid(AES_ReadReg(InstancePtr, AES_DINR_ADDR_OFFSET) != 0 &&
+		AES_ReadReg(InstancePtr, AES_DOUTR_ADDR_OFFSET) != 0);
+	AES_StartMode(InstancePtr, AES_MODE_DECRYPT);
 }
 
 
@@ -311,13 +348,13 @@ void AES_RunGCM(AES_Channel* InstancePtr, const void* header, uint32_t headerLen
 
 	// 2. Header phase
 	if (headerLen > 0) {
-		AES_SetDataParameters(InstancePtr, header, NULL, headerLen);
+		AES_SetData(InstancePtr, header, NULL, headerLen);
 		AES_StartGCM(InstancePtr, AES_MODE_ENCRYPT, AES_GCM_PHASE_HEADER);
 		while (AES_IsBusy(InstancePtr)) {}
 	}
 	// 3. Payload phase
 	if (payloadLen > 0) { // TODO what if I start the core with len == 0 ?
-		AES_SetDataParameters(InstancePtr, payloadSource, payloadDest, payloadLen);
+		AES_SetData(InstancePtr, payloadSource, payloadDest, payloadLen);
 		AES_StartGCM(InstancePtr, mode, AES_GCM_PHASE_PAYLOAD);
 		while (AES_IsBusy(InstancePtr)) {}
 	}
@@ -336,7 +373,7 @@ void AES_RunGCM(AES_Channel* InstancePtr, const void* header, uint32_t headerLen
 	*(uint32_t*)(finalData+4) = headerLen*8;
 	*(uint32_t*)(finalData+12) = payloadLen*8;
 #endif
-	AES_SetDataParameters(InstancePtr, finalData, outTag, AES_BLOCKSIZE);
+	AES_SetData(InstancePtr, finalData, outTag, AES_BLOCKSIZE);
 	AES_StartGCM(InstancePtr, AES_MODE_ENCRYPT, AES_GCM_PHASE_FINAL);
 	while (AES_IsBusy(InstancePtr)) {}
 

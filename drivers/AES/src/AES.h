@@ -87,13 +87,22 @@ int AES_Initialize(AES *InstancePtr, uintptr_t BaseAddress);
 AES_Channel* AES_AcquireChannel(AES* InstancePtr, uint32_t priority); 
 int32_t AES_ReleaseChannel(AES* InstancePtr, AES_Channel* ChannelPtr); 
 
+void AES_Setup(AES_Channel* InstancePtr, ChainingMode chainMode, const void* key, const void* IV);
+
 void AES_EnableInterrupt(AES_Channel* InstancePtr, AES_CallbackFn callbackFn, void* callbackRef);
 void AES_DisableInterrupt(AES_Channel* InstancePtr);
+
+void AES_SetData(AES_Channel* InstancePtr, const void* source, const void* dest, uint32_t size);
 
 // TODO must set IV again each time we run it?
 void AES_Encrypt(AES_Channel* InstancePtr, const void* source, const void* dest, uint32_t size);
 // TODO something like AES_RepeatEncrypt() if data parameters  do not change 
 void AES_Decrypt(AES_Channel* InstancePtr, const void* source, const void* dest, uint32_t size);
+
+// Encrypt the data previously set via AES_SetData() 
+void AES_EncryptData(AES_Channel* InstancePtr);
+
+void AES_DecryptData(AES_Channel* InstancePtr);
 
 /* As GCM essentially consists of four phases, it is harder to split into singular functions, 
 *  hence there is no non-blocking function equivalent
@@ -113,6 +122,11 @@ int AES_DecryptGCM(AES_Channel* InstancePtr, const void* header, uint32_t header
 void AES_StartEncrypt(AES_Channel* InstancePtr, const void* source, const void* dest, uint32_t size);
 // TODO something like AES_RepeatEncrypt() if data parameters  do not change 
 void AES_StartDecrypt(AES_Channel* InstancePtr, const void* source, const void* dest, uint32_t size);
+
+// Encrypt the data previously set via AES_SetData() 
+void AES_StartEncryptData(AES_Channel* InstancePtr);
+
+void AES_StartDecryptData(AES_Channel* InstancePtr);
 
 
 
